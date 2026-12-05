@@ -26,7 +26,7 @@ namespace
 		0xF18484, // red
 		0xFDF18C, // yellow
 		0xFDC066, // orange
-		0xA9E96A, // green
+		0xE63D3D, // green (SYSTEMATICS red)
 		0x9BBADD, // blue
 		0xBE86C4, //purple
 	};
@@ -36,7 +36,7 @@ namespace
 		0xEC4F4F, // red
 		0xDDC918, // yellow
 		0xF6871B, // orange
-		0x73AE3A, // green
+		0xF04D4D, // green (SYSTEMATICS red, dark)
 		0x5780B4, // blue
 		0x7E6282, // purple
 	};

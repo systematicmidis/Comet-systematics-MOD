@@ -11,7 +11,7 @@
 namespace IntroWatermark
 {
 	constexpr float Duration = 4.6f;
-	constexpr ImU32 CardBGCol = IM_COL32(0x2A, 0x36, 0x31, 0xFF);
+	constexpr ImU32 CardBGCol = IM_COL32(0x36, 0x2A, 0x2A, 0xFF);
 	constexpr ImU32 CardTextCol = IM_COL32_WHITE;
 
 	// the extent of the watermark when drawing. this gets used for drawing the blur behind the card
