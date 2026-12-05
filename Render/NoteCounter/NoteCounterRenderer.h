@@ -28,6 +28,12 @@ public:
 private:
 	std::shared_ptr<NoteCounterInfo> noteCounterInfo;
 
+	// How much of each metric came from tracks the multiplier leaves alone. Read from MIDIApp, which
+	// measures the split once per frame so the Graph overlay plots the same numbers this shows.
+	uint64_t playedPlainNotes = 0;
+	uint64_t plainNotesPerSecond = 0;
+	uint64_t plainPolyphonyNotes = 0;
+
 	int width = 0, height = 0;
 	int counterWidth = DEFAULT_NOTE_COUNTER_WIDTH;
 	float lastCounterYOffset = 0.0f;

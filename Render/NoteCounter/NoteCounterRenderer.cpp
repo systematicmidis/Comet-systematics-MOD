@@ -6,6 +6,7 @@
 #include "Utils.h"
 #include "App/MIDIApp.h"
 #include "App/Localization/Localization.h"
+#include "NoteMultiplier.h"
 
 static void BeginNextCounterRow(const char* label)
 {
@@ -29,6 +30,12 @@ void NoteCounterRenderer::Render(float heightOffset)
 
 	NoteCounterAlignment counterAlignment = config->overlayInfo.overlayAlignment;
 	NoteCounterStyle counterStyle = config->overlayInfo.overlayStyle;
+
+	// Which counted notes, NPS and polyphony belong to tracks the multiplier leaves alone. MIDIApp
+	// measures this once per frame so the Graph overlay plots exactly these numbers.
+	playedPlainNotes = app->GetPlainPlayedNotes();
+	plainNotesPerSecond = app->GetPlainNotesPerSecond();
+	plainPolyphonyNotes = app->GetPlainPolyphony();
 
 	// font magic
 	ImFont* fontToUse = nullptr;
@@ -95,6 +102,7 @@ void NoteCounterRenderer::Render(float heightOffset)
 
 void NoteCounterRenderer::RenderUMP(float counterScale)
 {
+	MIDIPlayerConfig* config = app->GetConfig();
 	Localization* localization = app->GetLocalization();
 
 	float minCounterWidth = this->counterWidth * counterScale;
@@ -106,7 +114,7 @@ void NoteCounterRenderer::RenderUMP(float counterScale)
 		// unfortunate that i have to completely change how i calculate counter width, else it fucks with the overall counter width
 		// hence why it was wider than usual when the scake is 1.0 :/
 
-		struct CounterRow { std::string label; char value[64]; };
+		struct CounterRow { std::string label; char value[512]; };
 		CounterRow rows[6];
 		int rowCount = 0;
 
@@ -131,19 +139,19 @@ void NoteCounterRenderer::RenderUMP(float counterScale)
 		}
 		if (noteCounterInfo->notesPassed.shown)
 		{
-			OverlayUtils::FormatText(rows[rowCount].value, "%s", Utils::FormatWithCommas(noteCounterInfo->notesPassed.value).c_str());
+			OverlayUtils::FormatText(rows[rowCount].value, "%s", NoteMultiplier::FormatCount(config, noteCounterInfo->notesPassed.value, playedPlainNotes).c_str());
 			rows[rowCount].label = TRANSLATE("counter.notes");
 			rowCount++;
 		}
 		if (noteCounterInfo->notesPerSecond.shown)
 		{
-			OverlayUtils::FormatText(rows[rowCount].value, "%s", Utils::FormatWithCommas(noteCounterInfo->notesPerSecond.value).c_str());
+			OverlayUtils::FormatText(rows[rowCount].value, "%s", NoteMultiplier::FormatBoosted(config, noteCounterInfo->notesPerSecond.value, noteCounterInfo->notesPassed.value, plainNotesPerSecond, playedPlainNotes).c_str());
 			rows[rowCount].label = TRANSLATE("counter.nps");
 			rowCount++;
 		}
 		if (noteCounterInfo->polyphony.shown)
 		{
-			OverlayUtils::FormatText(rows[rowCount].value, "%s", Utils::FormatWithCommas(noteCounterInfo->polyphony.value).c_str());
+			OverlayUtils::FormatText(rows[rowCount].value, "%s", NoteMultiplier::FormatBoosted(config, noteCounterInfo->polyphony.value, noteCounterInfo->notesPassed.value, plainPolyphonyNotes, playedPlainNotes).c_str());
 			rows[rowCount].label = TRANSLATE("counter.poly");
 			rowCount++;
 		}
@@ -215,21 +223,21 @@ void NoteCounterRenderer::RenderMIDITrail(float counterScale)
 		if (noteCounterInfo->notesPassed.shown)
 		{
 			if (hasFirstField) stats << "  ";
-			stats << "NOTES:" << Utils::FormatWithCommas(noteCounterInfo->notesPassed.value);
+			stats << "NOTES:" << NoteMultiplier::FormatCount(app->GetConfig(), noteCounterInfo->notesPassed.value, playedPlainNotes);
 			hasFirstField = true;
 		}
 
 		if (noteCounterInfo->notesPerSecond.shown)
 		{
 			if (hasFirstField) stats << "  ";
-			stats << "NPS:" << Utils::FormatWithCommas(noteCounterInfo->notesPerSecond.value);
+			stats << "NPS:" << NoteMultiplier::FormatBoosted(app->GetConfig(), noteCounterInfo->notesPerSecond.value, noteCounterInfo->notesPassed.value, plainNotesPerSecond, playedPlainNotes);
 			hasFirstField = true;
 		}
 
 		if (noteCounterInfo->polyphony.shown)
 		{
 			if (hasFirstField) stats << "  ";
-			stats << "POLY:" << Utils::FormatWithCommas(noteCounterInfo->polyphony.value);
+			stats << "POLY:" << NoteMultiplier::FormatBoosted(app->GetConfig(), noteCounterInfo->polyphony.value, noteCounterInfo->notesPassed.value, plainPolyphonyNotes, playedPlainNotes);
 		}
 
 		ImGui::Text(stats.str().c_str());

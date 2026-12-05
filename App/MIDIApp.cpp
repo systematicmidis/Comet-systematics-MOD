@@ -33,6 +33,11 @@
 #include "Render/NoteCounter/NoteCounterRenderer.h"
 #include "Render/NoteCounter/StatsOverlayRenderer.h"
 #include "Render/NoteCounter/NoteCounterInfo.h"
+#include "Render/NoteCounter/GraphOverlayRenderer.h"
+#include "Render/NoteCounter/TrackNoteCounter.h"
+#include "Render/NoteCounter/CounterChartScan.h"
+#include "MIDI/CJCMCGChart.h"
+#include <filesystem>
 #include "Render/BlurredQuadRenderer.h"
 #include "FFmpeg/FFmpegPipe.h"
 #include "MIDI/Audio/MIDIAudio.h"
@@ -59,9 +64,12 @@ MIDIApp::MIDIApp(MainWindow* mainWindow)
 	navigationBar = std::make_unique<NavigationBar>(this, renderView.get());
 
 	noteCounterInfo = std::make_shared<NoteCounterInfo>();
+	overlayTrackCounter = std::make_unique<TrackNoteCounter>();
+	counterScan = std::make_unique<CounterChartScan>();
 	// initialize overlays
 	overlays.emplace_back(std::make_unique<NoteCounterRenderer>(noteCounterInfo, this));
 	overlays.emplace_back(std::make_unique<StatsOverlayRenderer>(this));
+	overlays.emplace_back(std::make_unique<GraphOverlayRenderer>(this));
 	Models::LoadModels();
 
 	this->mainWindow = mainWindow;
@@ -202,6 +210,15 @@ void MIDIApp::UpdatePendingSequence()
 	navigationBar->SetMIDILengthFromSeq(*seq);
 	noteCounterInfo->ppq.value = seq->resolution;
 	hasSequence = true;
+
+	// A .CJCMCG counter source belongs to the previous song, so it is dropped here and the
+	// configured one (if any) is loaded for this song instead.
+	ClearCounterSource();
+	if (!config.midi.cjcmcgPath.empty() && std::filesystem::exists(config.midi.cjcmcgPath))
+	{
+		if (!LoadCounterSource(config.midi.cjcmcgPath.c_str()))
+			config.midi.cjcmcgPath.clear();
+	}
 	seqLength = seq->CalcLengthMilliseconds() / 1000.0;
 
 	midiAudio->Start(seq, this->timer);
@@ -523,6 +540,10 @@ void MIDIApp::Update()
 		fullscreenQuad->Draw();
 	}
 
+	// Measure the plain part of the counter before any overlay reads it, so the counter and the
+	// graph always show the same numbers.
+	UpdateOverlayRates();
+
 	for (auto& overlay : overlays)
 	{
 		if (!overlay->IsShown()) continue;
@@ -587,6 +608,81 @@ void MIDIApp::Update()
 			timer->Pause();
 		}
 	}
+}
+
+void MIDIApp::UpdateOverlayRates()
+{
+	plainPlayedNotes = 0;
+	plainNotesPerSecond = 0;
+	plainPolyphonyNotes = 0;
+
+	const double seconds = timer ? timer->Elapsed() : 0.0;
+
+	// A loaded chart drives the counter and the graph, whatever the MIDI's own notes are.
+	if (counterChart && counterScan)
+	{
+		counterScan->Update(counterChart.get(), seconds);
+
+		noteCounterInfo->notesPassed = counterScan->NotesPassed();
+		noteCounterInfo->notesPerSecond = counterScan->NotesPerSecond();
+		noteCounterInfo->polyphony = counterScan->Polyphony();
+		return;
+	}
+
+	MIDISequence* seq = GetRendererSequence();
+	if (seq == nullptr || overlayTrackCounter == nullptr)
+		return;
+
+	// Nothing to split when every track is multiplied.
+	if (!config.multiplier.IsActive() || !config.multiplier.SplitsTracks())
+		return;
+
+	// The track counter walks NoteSequence::tick, so the playhead is converted into the same
+	// units the renderers count in (ticks normally, scaled ticks for time-based loading).
+	double threshold = 0.0;
+	if (TempoMap* map = seq->GetTempoMap())
+		threshold = map->SecsToTicksFromMap(seq->resolution, seconds);
+
+	overlayTrackCounter->Update(seq, seconds, threshold, config.multiplier.unmultipliedTracks,
+		noteCounterInfo->polyphony.shown);
+
+	plainPlayedNotes = overlayTrackCounter->PlayedPlain();
+	plainNotesPerSecond = overlayTrackCounter->PlainNotesPerSecond();
+	plainPolyphonyNotes = overlayTrackCounter->PolyphonyPlain();
+}
+
+bool MIDIApp::LoadCounterSource(const char* path)
+{
+	if (path == nullptr || path[0] == '\0')
+		return false;
+
+	try
+	{
+		std::shared_ptr<CJCMCGChart> chart = CJCMCGChart::LoadFile(path);
+		if (!chart)
+			return false;
+
+		counterChart = chart;
+		counterSourcePath = path;
+		if (counterScan)
+			counterScan->Update(chart.get(), 0.0);
+
+		std::cout << "CJCMCG counter source loaded: " << path << '\n';
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		std::cout << "Failed to load CJCMCG file: " << e.what() << '\n';
+		return false;
+	}
+}
+
+void MIDIApp::ClearCounterSource()
+{
+	counterChart.reset();
+	counterSourcePath.clear();
+	if (counterScan)
+		counterScan->Update(nullptr, 0.0);
 }
 
 void MIDIApp::UpdateNoteCounterInfo()

@@ -31,6 +31,10 @@ class FFmpegPipe;
 class AbstractMIDILoader;
 class MIDISequence;
 class Localization;
+class TrackNoteCounter;
+class GraphOverlayRenderer;
+class CounterChartScan;
+struct CJCMCGChart;
 
 // Matches Dear ImGui's `enum ImGuiKey : int { ... };` declaration exactly
 // (name, underlying type, non-class enum) so we can use it here without
@@ -90,6 +94,18 @@ public:
 	NavigationBar* GetNavigationBar() { return navigationBar.get(); }
 	std::string GetLastLoadedMIDIName() const { return pendingTitle; }
 
+	// How much of each counter metric came from tracks the multiplier leaves alone. Measured
+	// once per frame so the counter and the Graph overlay show exactly the same numbers.
+	uint64_t GetPlainPlayedNotes() const { return plainPlayedNotes; }
+	uint64_t GetPlainNotesPerSecond() const { return plainNotesPerSecond; }
+	uint64_t GetPlainPolyphony() const { return plainPolyphonyNotes; }
+
+	// Optional .CJCMCG chart that drives the counter and the graph instead of the MIDI's notes.
+	bool LoadCounterSource(const char* path);
+	void ClearCounterSource();
+	const std::string& GetCounterSourcePath() const { return counterSourcePath; }
+	const CJCMCGChart* GetCounterChart() const { return counterChart.get(); }
+
 	const RenderSettings& GetCurrentRenderSettings() const { return currentRenderSettings; }
 
 	const double GetFPS() const
@@ -140,6 +156,18 @@ private:
 	Progress* prog = nullptr;
 	std::shared_ptr<MIDITimer> timer;
 	std::unique_ptr<MIDIAudio> midiAudio;
+
+	// MOD: note farming (multiplier) support. The track counter measures the plain part of
+	// each metric, the chart scan drives the counter when a .CJCMCG source is loaded, and the
+	// graph overlay plots the same numbers the counter shows.
+	void UpdateOverlayRates();
+	std::unique_ptr<TrackNoteCounter> overlayTrackCounter;
+	std::unique_ptr<CounterChartScan> counterScan;
+	std::shared_ptr<CJCMCGChart> counterChart;
+	std::string counterSourcePath;
+	uint64_t plainPlayedNotes = 0;
+	uint64_t plainNotesPerSecond = 0;
+	uint64_t plainPolyphonyNotes = 0;
 	std::atomic_bool loading = false;
 
 #pragma region Stats

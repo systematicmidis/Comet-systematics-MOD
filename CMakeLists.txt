@@ -219,6 +219,7 @@ add_executable(Comet
     MIDI/Audio/SoundfontList.cpp
     MIDI/Audio/PrerenderEngine/BASSMIDI.cpp
     MIDI/Audio/PrerenderEngine/PrerenderedEngine.cpp
+    MIDI/CJCMCGChart.cpp
 
     # --- IO ------------------------------------------------------------------
     IO/BufferedByteReader.cpp
@@ -273,6 +274,7 @@ add_executable(Comet
     Render/NoteCounter/AbstractOverlayRenderer.cpp
     Render/NoteCounter/NoteCounterInfo.cpp
     Render/NoteCounter/NoteCounterRenderer.cpp
+    Render/NoteCounter/GraphOverlayRenderer.cpp
     Render/NoteCounter/NoteCounterStyles.h
     Render/NoteCounter/StatsOverlayRenderer.cpp
 

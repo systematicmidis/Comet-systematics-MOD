@@ -57,7 +57,7 @@ public:
 			return;
 		}
 
-		const std::vector<NoteSequence>& byKey = sequence->mergedNotes;
+		const auto& byKey = sequence->mergedNotes;
 		if (cursors.size() != byKey.size())
 			return;
 
