@@ -31,6 +31,7 @@
     "nav.notesize": "NOET SIZE (IN TICKS)",
     "nav.playspeed": "ZPEED (%)",
 
+    "dialog.archive_entry.title": "Choose a MIDI in the archive",
     "dialog.ok": "OKAYZ",
     "dialog.cancel": "NO PLZ",
     "dialog.close": "BAI",

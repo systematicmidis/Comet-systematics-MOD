@@ -31,6 +31,7 @@
   "nav.notesize": "Размер ноты (в тиках)",
   "nav.playspeed": "Скорость воспроизведения (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "ОК",
   "dialog.cancel": "Отмена",
   "dialog.close": "Закрыть",

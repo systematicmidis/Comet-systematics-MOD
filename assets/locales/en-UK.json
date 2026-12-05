@@ -31,6 +31,7 @@
   "nav.notesize": "Note size (in ticks)",
   "nav.playspeed": "Playback speed (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "Ok",
   "dialog.cancel": "Cancel",
   "dialog.close": "Close",

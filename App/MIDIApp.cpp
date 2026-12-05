@@ -28,6 +28,7 @@
 #include "MIDI/MIDILoader.h"
 #include "MIDI/MultithreadedMIDILoader.h"
 #include "../MIDI/Timer/MIDITimer.h"
+#include "../IO/ArchiveLoader.h"
 #include "App/UI/NavigationBar.h"
 #include "../Render/RenderView.h"
 #include "Render/NoteCounter/NoteCounterRenderer.h"
@@ -107,26 +108,31 @@ bool MIDIApp::IsGLReady() const
 	return mainWindow->IsGLReady();
 }
 
-std::unique_ptr<AbstractMIDILoader> MIDIApp::CreateLoader(const char* path)
+std::unique_ptr<AbstractMIDILoader> MIDIApp::CreateLoader(const char* path, const std::string& archiveEntry)
 {
-	std::unique_ptr<AbstractMIDILoader> loader;
-	if (config.midi.multithreadedLoading)
-		loader = std::make_unique<MultithreadedMIDILoader>(path);
-	else
-		loader = std::make_unique<MIDILoader>(path);
-
+	// The mapped loader is the fast one on every file - archives included, because extraction
+	// already leaves the MIDI in memory - so it is always used. The loading-thread setting then
+	// only decides whether it spreads the tracks over the machine or parses them on this thread.
+	auto loader = std::make_unique<MultithreadedMIDILoader>(path);
+	loader->SetArchiveEntry(archiveEntry);
+	loader->SetWorkerLimit(config.midi.multithreadedLoading ? 0 : 1);
 	loader->SetLoadOnlyNotes(config.midi.loadNotesOnly);
-	return std::move(loader);
+	loader->SetLayeredDedupe(true);
+
+	// The archive reader is the only place the layers themselves can be skipped, and it is static
+	// because extraction happens before a loader exists.
+	ArchiveLoader::SetRiskyFastDedupe(false);
+	return loader;
 }
 
-void MIDIApp::LoadMIDI(const char* path)
+void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 {
 	std::lock_guard<std::mutex> lock(appMutex);
 
 	if (loading) return;
 	UnloadMIDI();
 	loading.store(true);
-	std::unique_ptr<AbstractMIDILoader> loader = CreateLoader(path);
+	std::unique_ptr<AbstractMIDILoader> loader = CreateLoader(path, archiveEntry);
 	prog = loader.get();
 
 	std::thread([this, loader = std::move(loader), pathStr = std::string(path)]() {

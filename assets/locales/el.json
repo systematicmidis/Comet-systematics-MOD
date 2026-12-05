@@ -31,6 +31,7 @@
   "nav.notesize": "Μέγεθος νότας (σε ticks)",
   "nav.playspeed": "Ταχύτητα αναπαραγωγής (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "ΟΚ",
   "dialog.cancel": "Ακύρωση",
   "dialog.close": "Κλείσιμο",

@@ -31,6 +31,7 @@
   "nav.notesize": "音符大小（以 tick 计）",
   "nav.playspeed": "播放速度 (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "确定",
   "dialog.cancel": "取消",
   "dialog.close": "关闭",

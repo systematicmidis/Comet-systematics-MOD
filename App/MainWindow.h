@@ -16,6 +16,7 @@ class RenderVideoDialog;
 class SettingsDialog;
 class MessageDialog;
 class UpdateDialog;
+class ArchiveEntryDialog;
 struct GLFWwindow;
 
 struct WindowLaunchOptions
@@ -56,6 +57,10 @@ public:
 	void SetTitleInfo(std::string midiName = "");
 	GLFWwindow* GetInternalWindow() { return mainWindow ? mainWindow->Handle() : nullptr; }
 
+	void OpenMIDIDialog();
+	void LoadMIDIFile(const std::string& path);
+	void LoadMIDIFile(const std::string& path, const std::string& archiveEntry);
+
 	bool IsGLReady() const { return isGLReady; }
 	int GetGLMajor() const { return windowSystem.GetGLMajor(); }
 	int GetGLMinor() const { return windowSystem.GetGLMinor(); }
@@ -93,4 +98,5 @@ private:
 	std::unique_ptr<SettingsDialog> settingsDialog;
 	std::unique_ptr<MessageDialog> messageDialog;
 	std::unique_ptr<UpdateDialog> updateDialog;
+	std::unique_ptr<ArchiveEntryDialog> archiveEntryDialog;
 };

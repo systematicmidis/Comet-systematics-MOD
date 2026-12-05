@@ -31,6 +31,7 @@
   "nav.notesize": "नोट का आकार (टिक में)",
   "nav.playspeed": "प्लेबैक गति (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "ठीक है",
   "dialog.cancel": "रद्द करें",
   "dialog.close": "बंद करें",

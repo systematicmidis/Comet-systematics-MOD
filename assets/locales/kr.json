@@ -31,6 +31,7 @@
   "nav.notesize": "노트 크기 (틱)",
   "nav.playspeed": "재생 속도 (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "확인",
   "dialog.cancel": "취소",
   "dialog.close": "닫기",

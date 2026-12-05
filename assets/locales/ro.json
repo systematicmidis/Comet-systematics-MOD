@@ -31,6 +31,7 @@
   "nav.notesize": "Mărime note (în tick-uri)",
   "nav.playspeed": "Viteză de redare (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "Ok",
   "dialog.cancel": "Anulează",
   "dialog.close": "Închide",

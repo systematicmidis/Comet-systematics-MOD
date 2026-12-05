@@ -67,7 +67,7 @@ public:
 	bool IsGLReady() const;
 	void LoadResources();
 	void LoadColorPalettes();
-	void LoadMIDI(const char* path);
+	void LoadMIDI(const char* path, const std::string& archiveEntry = {});
 	void UnloadMIDI();
 	void UpdatePendingSequence();
 	void RenderMIDIVideo(const RenderSettings& renderSettings);
@@ -132,9 +132,8 @@ public:
 	void CaptureFrame();
 	void OnResize(int width, int height);
 
-	// Body lives in MIDIApp.cpp: constructs MIDILoader/MultithreadedMIDILoader
-	// via make_shared, which needs their complete types.
-	std::unique_ptr<AbstractMIDILoader> CreateLoader(const char* path);
+	// Body lives in MIDIApp.cpp: constructs the archive-aware multithreaded loader.
+	std::unique_ptr<AbstractMIDILoader> CreateLoader(const char* path, const std::string& archiveEntry);
 
 	bool hasSequence = false;
 	std::atomic_bool rendering = false;

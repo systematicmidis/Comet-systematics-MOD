@@ -31,6 +31,7 @@
   "nav.notesize": "حجم النوتة (بالـ ticks)",
   "nav.playspeed": "سرعة التشغيل (%)",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "موافق",
   "dialog.cancel": "إلغاء",
   "dialog.close": "إغلاق",

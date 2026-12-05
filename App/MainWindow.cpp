@@ -6,6 +6,8 @@
 #include "Dialog/SettingsDialog.h"
 #include "Dialog/MessageDialog.h"
 #include "Dialog/UpdateDialog.h"
+#include "Dialog/ArchiveEntryDialog.h"
+#include "IO/ArchiveLoader.h"
 #include "imgui.h"
 #include "Render/Renderer/PrimitiveShaders.h"
 #include "Fonts.h"
@@ -82,13 +84,59 @@ void MainWindow::InitializeDialogs()
 	settingsDialog = std::make_unique<SettingsDialog>(midiApp.get());
 	messageDialog = std::make_unique<MessageDialog>(midiApp->GetLocalization());
 	updateDialog = std::make_unique<UpdateDialog>(updateChecker.get(), midiApp->GetLocalization());
+	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this, midiApp->GetLocalization());
 
 	for (Dialog* d : std::initializer_list<Dialog*>{
 		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
-		settingsDialog.get(), messageDialog.get(), updateDialog.get() })
+		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get() })
 	{
 		d->Attach(&windowSystem, mainWindow);
 	}
+}
+
+void MainWindow::OpenMIDIDialog()
+{
+	std::string outPath;
+	// Archives and compressed MIDIs are accepted too; the loader picks the MIDI inside them.
+	Utils::ChooseFile(outPath, "mid,midi,kar,7z,001,zip,xz,lzma,gz,bz2,bzip2,zst,zstd,lz4,rar,r00,tar,tgz,tbz,tbz2,txz,cab");
+	if (outPath.empty()) return;
+	LoadMIDIFile(outPath);
+}
+
+void MainWindow::LoadMIDIFile(const std::string& path)
+{
+	LoadMIDIFile(path, std::string());
+}
+
+void MainWindow::LoadMIDIFile(const std::string& path, const std::string& archiveEntry)
+{
+	if (path.empty() || !midiApp) return;
+
+	// Resolve the song's entry before the loading dialog, so a container with several named
+	// songs asks which one instead of loading whichever happened to be largest. A single-song
+	// archive has no picker, but its entry still names the song better than the archive does.
+	std::string entry = archiveEntry;
+	if (entry.empty())
+	{
+		std::string archiveError;
+		auto entries = ArchiveLoader::ListMidiEntries(path, &archiveError);
+		if (entries.size() > 1)
+		{
+			if (archiveEntryDialog)
+			{
+				archiveEntryDialog->Open(path, entries);
+				return;
+			}
+		}
+		else if (entries.size() == 1)
+		{
+			entry = entries.front().name;
+		}
+	}
+
+	this->midiApp->LoadMIDI(path.c_str(), entry);
+	if (loadingDialog)
+		loadingDialog->Open();
 }
 
 void MainWindow::BuildMenuBar()
@@ -99,11 +147,7 @@ void MainWindow::BuildMenuBar()
 
 	SubMenu& fileMenu = menuBuilder.CreateMenu(TRANSLATE("menu.file"));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.open"), [this]() {
-		std::string outPath;
-		Utils::ChooseFile(outPath, "mid");
-		if (outPath.empty()) return;
-		this->midiApp->LoadMIDI(outPath.c_str());
-		this->loadingDialog->Open();
+		this->OpenMIDIDialog();
 		}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.render"), [this]() {
 		this->renderVideoDialog->Open();
@@ -193,8 +237,7 @@ void MainWindow::Run()
 	// launch options
 	if (!options.midi.empty())
 	{
-		midiApp->LoadMIDI(options.midi.c_str());
-		loadingDialog->Open();
+		LoadMIDIFile(options.midi);
 	}
 
 	while (!mainWindow->ShouldClose())

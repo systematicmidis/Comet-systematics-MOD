@@ -31,6 +31,7 @@
   "nav.notesize": "ノートサイズ（ティック単位）",
   "nav.playspeed": "再生速度（％）",
 
+  "dialog.archive_entry.title": "Choose a MIDI in the archive",
   "dialog.ok": "OK",
   "dialog.cancel": "キャンセル",
   "dialog.close": "閉じる",

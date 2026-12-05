@@ -77,6 +77,8 @@ find_package(miniz CONFIG REQUIRED)
 # package config, so locate them directly.
 find_path(LIBARCHIVE_INCLUDE_DIR NAMES archive.h REQUIRED)
 find_library(LIBARCHIVE_LIBRARY NAMES archive libarchive REQUIRED)
+# The archive reader decodes nested .xz layers through liblzma directly.
+find_package(liblzma CONFIG REQUIRED)
 
 # RtMidi's vcpkg port installs headers and a library. Create a stable imported
 # target instead of relying on a port-specific CMake target name.
@@ -177,6 +179,7 @@ add_executable(Comet
     App/Diagnosis/DiagnosisPanel.cpp
     App/Dialog/DialogMacros.h
     App/Dialog/LoadingDialog.cpp
+    App/Dialog/ArchiveEntryDialog.cpp
     App/Dialog/MessageDialog.cpp
     App/Dialog/RenderVideoDialog.cpp
     App/Dialog/SettingsDialog.cpp
@@ -223,6 +226,7 @@ add_executable(Comet
     MIDI/CJCMCGChart.cpp
 
     # --- IO ------------------------------------------------------------------
+    IO/ArchiveLoader.cpp
     IO/BufferedByteReader.cpp
     IO/InputStream.cpp
 
@@ -334,6 +338,7 @@ target_link_libraries(Comet PRIVATE
     OpenGL::GL
     yaml-cpp::yaml-cpp
     ${LIBARCHIVE_LIBRARY}
+    liblzma::liblzma
     glm::glm
     miniz::miniz
     RtMidi::RtMidi
