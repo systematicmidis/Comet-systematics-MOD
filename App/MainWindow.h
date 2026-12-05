@@ -15,8 +15,6 @@ class LoadingDialog;
 class RenderVideoDialog;
 class SettingsDialog;
 class MessageDialog;
-class UpdateDialog;
-class ArchiveEntryDialog;
 struct GLFWwindow;
 
 struct WindowLaunchOptions
@@ -55,22 +53,15 @@ public:
 	bool IsFullscreen() { return mainWindow && mainWindow->IsFullscreen(); }
 	void ToggleFullscreen();
 	void SetTitleInfo(std::string midiName = "");
-	// File > Open: pick a MIDI, start loading it and show the loading dialog.
-	void OpenMIDIDialog();
-	// Starts loading a known path and shows the loading dialog; used by File > Open and by a
-	// path passed on the command line. The overload with an entry name is used by the archive
-	// picker when the container holds more than one MIDI.
-	void LoadMIDIFile(const std::string& path);
-	void LoadMIDIFile(const std::string& path, const std::string& archiveEntry);
 	GLFWwindow* GetInternalWindow() { return mainWindow ? mainWindow->Handle() : nullptr; }
 
 	bool IsGLReady() const { return isGLReady; }
 	int GetGLMajor() const { return windowSystem.GetGLMajor(); }
 	int GetGLMinor() const { return windowSystem.GetGLMinor(); }
-	// true if the created context is at least major.minor
 	bool HasGLVersion(int major, int minor) const { return windowSystem.HasGLVersion(major, minor); }
 
 private:
+	void InitializeAppResources(); // after GL is up
 	void BuildMenuBar();
 	void InitializeDialogs();
 	void InitializeTheme();
@@ -93,7 +84,6 @@ private:
 	std::string title = "Window";
 	std::string titleInfo = "No MIDI Loaded";
 	bool isGLReady = false;
-	size_t appliedThemeID = (size_t)-1;
 
 	// dialogs: plain members, no registry / dynamic_cast lookup
 	std::unique_ptr<DiagnosisDialog> diagnosisDialog;
@@ -101,6 +91,4 @@ private:
 	std::unique_ptr<RenderVideoDialog> renderVideoDialog;
 	std::unique_ptr<SettingsDialog> settingsDialog;
 	std::unique_ptr<MessageDialog> messageDialog;
-	std::unique_ptr<UpdateDialog> updateDialog;
-	std::unique_ptr<ArchiveEntryDialog> archiveEntryDialog;
 };

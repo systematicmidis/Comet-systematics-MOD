@@ -1,4 +1,5 @@
 #include "MIDIAudio.h"
+#include "AudioThread.h"
 
 #define MAESTRO_INCLUDE
 #include "MaestroEngine.h"
@@ -11,6 +12,8 @@
 
 MIDIAudio::MIDIAudio()
 {
+	midiOut = std::make_shared<MIDIOut>();
+	audioEngines[AUDIO_ENGINE_INDEX(Realtime)] = std::make_unique<AudioThread>(midiOut);
 	audioEngines[AUDIO_ENGINE_INDEX(Prerendered)] = std::make_unique<PrerenderedEngine>();
 	audioEngines[AUDIO_ENGINE_INDEX(Maestro)] = std::make_unique<MaestroEngine>();
 }
@@ -21,7 +24,7 @@ void MIDIAudio::SwitchEngine(AudioEngineType engine)
 		return;
 
 	AudioEngine* oldEngine = GetCurrentEngine();
-	std::shared_ptr<MIDISequence> seq = oldEngine->seq;
+	MIDISequence* seq = oldEngine->seq;
 	std::shared_ptr<MIDITimer> timer = oldEngine->timer;
 
 	bool lastPlaying = oldEngine->IsPlaying();
@@ -31,10 +34,6 @@ void MIDIAudio::SwitchEngine(AudioEngineType engine)
 
 	AudioEngine* newEngine = GetCurrentEngine();
 	newEngine->Initialize();
-
-	// The song may have been loaded before this engine was chosen, so it is handed the path too.
-	if (!lastSourcePath.empty())
-		newEngine->SetSourcePath(lastSourcePath);
 
 	if (lastPlaying)
 	{
@@ -68,12 +67,7 @@ void MIDIAudio::LoadSettings(const YAML::Node& node)
 	if (!node) return;
 	if (node["currentEngine"])
 	{
-		// A config written before the GPU engines were removed can still name one of them.
-		int saved = node["currentEngine"].as<int>();
-		if (saved < 0 || saved >= (int)AudioEngineType::Count)
-			saved = (int)AudioEngineType::Prerendered;
-
-		currentEngine = static_cast<AudioEngineType>(saved);
+		currentEngine = static_cast<AudioEngineType>(node["currentEngine"].as<int>());
 	}
 	if (node["engines"])
 	{

@@ -145,10 +145,6 @@ public:
 	AbstractMIDIRenderer(MIDIApp* app);
 	virtual ~AbstractMIDIRenderer();
 
-	// Every renderer in the new pipeline draws from per-key merged note lists, so a packed
-	// sequence has to finish merging before it is handed to a renderer.
-	virtual bool UsesMergedNotes() const { return true; }
-
 	virtual ColorAsset& GetColorAsset() { return colors; }
 	virtual void LoadColors(const std::vector<std::array<float, 3>>& colors);
 

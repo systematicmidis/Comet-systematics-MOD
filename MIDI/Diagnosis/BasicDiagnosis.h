@@ -5,6 +5,8 @@
 #include "App/MIDIApp.h"
 #include "App/Localization/Localization.h"
 
+class MIDIApp;
+
 class BasicDiagnosis : public ADiagnosis
 {
 public:
@@ -19,20 +21,20 @@ public:
 		memory(0),
 		length(0)
 	{
-		Localization* localization = app->GetLocalization();
-
-		fFileSize = CreateField<FileSize>(localization->Get("dialog.diagnose.filesize", "File Size"));
-		fResolution = CreateField<Long>(localization->Get("dialog.diagnose.resolution", "Resolution"));
-		fTracks = CreateField<Long>(localization->Get("dialog.diagnose.tracks", "Tracks"));
-		fNotes = CreateField<Long>(localization->Get("dialog.diagnose.notes", "Notes"));
-		fMemory = CreateField<FileSize>(localization->Get("dialog.diagnose.memory", "Memory to Open"));
-		fTempo = CreateField<Double>(localization->Get("dialog.diagnose.tempo", "Tempo"));
-
 #ifdef _MSC_VER
 		std::shared_ptr<std::ifstream> fileStream = std::make_shared<std::ifstream>(filePath.wstring(), std::ios::binary);
 #else
 		std::shared_ptr<std::ifstream> fileStream = std::make_shared<std::ifstream>(filePath, std::ios::binary);
 #endif
+		Localization* localization = app->GetLocalization();
+
+		fFileSize = CreateField<FileSize>(TRANSLATE("dialog.diagnose.filesize"));
+		fResolution = CreateField<Long>(TRANSLATE("dialog.diagnose.resolution"));
+		fTracks = CreateField<Long>(TRANSLATE("dialog.diagnose.tracks"));
+		fNotes = CreateField<Long>(TRANSLATE("dialog.diagnose.notes"));
+		fMemory = CreateField<FileSize>(TRANSLATE("dialog.diagnose.memory"));
+		fTempo = CreateField<Double>(TRANSLATE("dialog.diagnose.tempo"));
+
 		fileStream->seekg(0, std::ios::end);
 		size_t fileLength = fileStream->tellg();
 		fileStream->seekg(0, std::ios::beg);

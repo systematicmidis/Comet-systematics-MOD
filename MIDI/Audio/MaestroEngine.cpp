@@ -45,6 +45,8 @@ namespace
     constexpr int64_t REFILLS_PER_LOOKAHEAD = 16;   // player tops up this many times per lookahead
     constexpr int64_t GAP_NS = 1'000;              // 1 us: min note length / gap before the same key retriggers
 
+    static inline std::atomic_bool lastPlaying = false;
+
     int64_t SecondsToNs(double seconds)
     {
         if (std::isnan(seconds))
@@ -147,60 +149,29 @@ void MaestroEngine::Destroy()
     rt = nullptr;
     core = nullptr;
     hasMaestro = false;
-
-    // Unmute must not restart playback with a sequence from a closed engine.
-    muted.store(false);
-    resumeOnUnmute.store(false);
-    lastSeq.reset();
-    lastTimer.reset();
 }
 
 void MaestroEngine::Mute()
 {
-    if (muted.exchange(true, std::memory_order_acq_rel))
-        return;
+    lastPlaying.store(threadWorking.load(std::memory_order_acquire), std::memory_order_relaxed);
+    muted.store(true, std::memory_order_release);
 
-    // Only resume on Unmute if there was actually a thread to stop. A paused/still-loading
-    // engine has nothing scheduled, so unmuting must not start it behind the user's back.
-    const bool wasWorking = threadWorking.load(std::memory_order_acquire);
-    resumeOnUnmute.store(wasWorking, std::memory_order_release);
-
-    if (wasWorking)
+    if (lastPlaying.load())
+    {
         Stop();
+    }
 }
 
 void MaestroEngine::Unmute()
 {
-    if (!muted.exchange(false, std::memory_order_acq_rel))
-        return;
-
-    if (!resumeOnUnmute.exchange(false, std::memory_order_acq_rel))
-        return;
-
-    if (lastSeq && lastTimer)
-        Start(lastSeq, lastTimer);
+    if (lastPlaying.load())
+        Start(seq, timer);
 }
 
-void MaestroEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer)
+void MaestroEngine::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 {
     if (!seq || !timer || !hasMaestro || maxScheduleTimeUs == 0)
         return;
-
-    // Remember the playback so Unmute can resume it from the timer's position.
-    lastSeq = seq;
-    lastTimer = timer;
-
-    // Starting a load while muted must not make Maestro audible: remember that it needs to
-    // start and let Unmute do it, from the position the timer will have then.
-    if (muted.load(std::memory_order_acquire))
-    {
-        resumeOnUnmute.store(true, std::memory_order_release);
-        return;
-    }
-
-    // The Maestro scheduler needs the legacy per-key store. Build it only when this backend
-    // is actually selected; the normal packed load never pays for it.
-    seq->EnsureMergedNotes();
 
     Stop();
 
@@ -221,9 +192,9 @@ void MaestroEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MID
     threadWorking.store(true);
 
     generatorThread = std::thread(
-        [this, seq = std::move(seq)]() mutable
+        [this, seq]() mutable
         {
-            GeneratorLoop(std::move(seq));
+            GeneratorLoop(seq);
         });
 
     playerThread = std::thread(
@@ -264,7 +235,7 @@ void MaestroEngine::Stop()
 // Generator: turns the sequence into a time-ordered event stream, as far ahead as the ring
 // allows, starting from wherever the player says playback begins.
 // ---------------------------------------------------------------------------------------
-void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
+void MaestroEngine::GeneratorLoop(MIDISequence* seq)
 {
     auto* tempoMap = seq->GetTempoMap();
     if (!tempoMap)
@@ -275,7 +246,18 @@ void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
 
     auto tickNs = [&](uint64_t tick) -> int64_t
     {
-        return SecondsToNs(tempoMap->TicksToSecsFromMap(resolution, tick));
+        if (seq->timeBased)
+        {
+            const long double ns =
+                static_cast<long double>(tick) * 1'000'000'000.0L
+                / static_cast<long double>(TIME_BASED_MULTIPLIER);
+
+            if (ns >= NS_LIMIT) return NS_LIMIT;
+            return static_cast<int64_t>(std::llroundl(ns));
+        }
+
+        return SecondsToNs(
+            tempoMap->TicksToSecsFromMap(resolution, tick));
     };
 
     struct PendingNoteOff
@@ -557,7 +539,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
         int64_t timelineNs = 0;
         MaestroTime ticks = 0;
         Clock::time_point wall;
-        double speed = 1.0;
+        double speed;
     } anchor;
 
     bool synced = false;
@@ -569,7 +551,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
         const int64_t delta = ns - anchor.timelineNs;
         if (delta <= 0)
             return anchor.ticks;
-        const double wallDelta = static_cast<double>(delta) / std::max(anchor.speed, 0.01);
+        const double wallDelta = static_cast<double>(delta) / anchor.speed;
         return anchor.ticks + rt->ns_to_ticks(static_cast<uint64_t>(wallDelta));
     };
 
@@ -647,7 +629,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
 
             if (timerSpeed != anchor.speed)
             {
-                // Let the slider settle, then re-anchor like a seek.
+                // speed changed: wait until it settles, then re-anchor like a seek
                 if (wallNow - pendingSince > std::chrono::milliseconds(100))
                     synced = false;
             }
@@ -659,7 +641,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
                     static_cast<int64_t>(wallNsSinceAnchor * anchor.speed);
 
                 if (std::llabs(nowNs - predicted) > JUMP_NS)
-                    synced = false;   // timer was moved
+                    synced = false;
             }
         }
 
@@ -736,7 +718,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - wallNow).count();
         const int64_t timelineNow = nowNs + static_cast<int64_t>(wallSinceNow * anchor.speed);
         const int64_t remainingWall =
-            static_cast<int64_t>((nextPlayNs - timelineNow) / std::max(anchor.speed, 0.01));
+            static_cast<int64_t>((nextPlayNs - timelineNow) / anchor.speed);
 
         if (remainingWall > 0)
             idleWait(std::min(remainingWall, POLL_NS));

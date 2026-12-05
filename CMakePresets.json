@@ -8,9 +8,7 @@
             "binaryDir": "${sourceDir}/out/build/${presetName}",
             "installDir": "${sourceDir}/out/install/${presetName}",
             "cacheVariables": {
-                "CMAKE_C_COMPILER": "cl.exe",
-                "CMAKE_CXX_COMPILER": "cl.exe",
-                "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
+                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
             },
             "condition": {
                 "type": "equals",
@@ -34,6 +32,8 @@
             "name": "x64-release",
             "displayName": "x64 Release",
             "inherits": "x64-debug",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
@@ -69,28 +69,6 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo"
             }
-        }
-    ],
-    "buildPresets": [
-        {
-            "name": "x64-debug",
-            "configurePreset": "x64-debug"
-        },
-        {
-            "name": "x64-release",
-            "configurePreset": "x64-release"
-        },
-        {
-            "name": "x64-relwithdebinfo",
-            "configurePreset": "x64-relwithdebinfo"
-        },
-        {
-            "name": "x86-debug",
-            "configurePreset": "x86-debug"
-        },
-        {
-            "name": "x86-release",
-            "configurePreset": "x86-release"
         }
     ]
 }

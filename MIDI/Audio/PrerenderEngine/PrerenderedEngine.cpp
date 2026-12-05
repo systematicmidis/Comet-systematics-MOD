@@ -11,7 +11,7 @@
 #include "MIDI/TempoMap.h"
 #include "Utils.h"
 #include "resource.h"
-#include <Windows.h>
+#include <windows.h>
 #include <sstream>
 #include "App/Dialog/DialogMacros.h"
 
@@ -94,20 +94,21 @@ void PrerenderedEngine::Destroy()
     BASS_Free();
 
     if (timerCheckThread.joinable()) timerCheckThread.join();
+    eventsValid = false;
 }
 
 void PrerenderedEngine::SyncPlayer(double time)
 {
     std::lock_guard<std::mutex> lock(bufferMutex);
-    const double speed = std::max(lastSpeed.load(), 0.01);
-    double t = startTime + (bufferReadPos / (double)SAMPLE_RATE) * speed;
-    double offset = time - t;
-    int newPos = bufferReadPos + (int)(offset * SAMPLE_RATE / speed);
+    const double sp = renderSpeed;
+    double t = startTime + (bufferReadPos / (double)SAMPLE_RATE) * sp;
+    double offset = (time - t) / sp;                       // wall seconds
+    int newPos = bufferReadPos + (int)(offset * SAMPLE_RATE);
     if (newPos < 0) newPos = 0;
     if (std::abs(bufferReadPos - newPos) / (double)SAMPLE_RATE > 0.03) bufferReadPos = newPos;
 }
 
-void PrerenderedEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer)
+void PrerenderedEngine::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 {
     if (!seq || !timer) return;
 
@@ -118,7 +119,6 @@ void PrerenderedEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr
         this->seq = seq;
         this->timer = timer;
         startTime = timer->Elapsed();
-        lastSpeed.store(std::max(timer->GetSpeed(), 0.01));
     }
     
     isPlaying = true;
@@ -128,20 +128,22 @@ void PrerenderedEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr
     bufferWritePos = 0;
     bufferReadPos = 0;
 
-    if (seq != lastSeq)
+    const uint64_t newID = seq->GetSequenceID();
+    bool needGenerate;
     {
-        lastSeq = seq;
-        eventsReady = false;
+        std::lock_guard<std::mutex> lock(eventMutex);
+        needGenerate = !eventsValid || eventsSeqID != newID;
+        if (needGenerate)
+        {
+            eventsValid = false;
+            prerenderedEvents.clear();
+        }
+    }
 
-        stopFlag = false;
-        generatorThread = std::thread(&PrerenderedEngine::EventGeneratorLoop, this);
-    }
-    else
-    {
-        eventsReady = true;
-        stopFlag = false;
-    }
-    
+    stopFlag = false;
+    eventsReady = !needGenerate;
+    if (needGenerate) generatorThread = std::thread(&PrerenderedEngine::EventGeneratorLoop, this, seq, newID);
+
     StartPrerender(true, startTime);
     firstLoad = false;
 }
@@ -196,19 +198,12 @@ void PrerenderedEngine::BassWriteWrapped(int start, int count)
     }
 }
 
-void PrerenderedEngine::EventGeneratorLoop()
+void PrerenderedEngine::EventGeneratorLoop(MIDISequence* src, uint64_t id)
 {
-    // Repeated copies are counted in seq->notes for display, but these events are only the
-    // unique merged notes; reserving from the display total would allocate terabytes.
-    const auto& noteLists = seq->mergedNotes.empty() ? seq->trackNotes : seq->mergedNotes;
-    size_t eventCount = seq->mergedEvents.size();
-    for (const auto& notes : noteLists)
-        eventCount += notes.Size();
-
     std::vector<PrecalculatedEvent> localEvents;
-    localEvents.reserve(eventCount * 2);
+    localEvents.reserve(src->notes * 2 + src->mergedEvents.size());
 
-    for (const auto& ev : seq->mergedEvents)
+    for (const auto& ev : src->mergedEvents)
     {
         localEvents.push_back({ (uint32_t)ev.tick, ev.message });
         if (stopFlag) break;
@@ -216,8 +211,9 @@ void PrerenderedEngine::EventGeneratorLoop()
 
     if (stopFlag) return;
 
-    for (const NoteSequence& notes : noteLists)
+    for (int i = 0; i < MIDI_KEYS; ++i)
     {
+        NoteSequence& notes = src->mergedNotes[i];
         for (size_t j = 0; j < notes.Size(); j++)
         {
             uint32_t nTick = notes.tick[j];
@@ -227,7 +223,7 @@ void PrerenderedEngine::EventGeneratorLoop()
             uint8_t nVel = notes.GetVelocity(j);
 
             localEvents.push_back({
-              nTick,
+                nTick,
                 0x90u | nChannel | ((uint32_t)nNote << 8) | ((uint32_t)nVel << 16)
                 });
 
@@ -250,6 +246,8 @@ void PrerenderedEngine::EventGeneratorLoop()
     {
         std::lock_guard<std::mutex> lock(eventMutex);
         prerenderedEvents = std::move(localEvents);
+        eventsSeqID = id;
+        eventsValid = true;
     }
 
     eventsReady = true;
@@ -271,10 +269,16 @@ void PrerenderedEngine::RenderLoop(double initialStartTime)
 
     if (stopFlag) return;
 
-    bassMidi = std::make_unique<BASSMIDI>(maxVoices, noFx);
-    auto* tempoMap = seq->GetTempoMap();
-    const double renderSpeed = std::max(lastSpeed.load(), 0.01);
+    MIDISequence* localSeq;
+    {
+        std::lock_guard<std::mutex> lock(timerMutex);
+        localSeq = seq;
+    }
+    auto* tempoMap = localSeq->GetTempoMap();
+    if (!tempoMap) return;
 
+    bassMidi = std::make_unique<BASSMIDI>(maxVoices, noFx);
+    
     {
         std::shared_ptr<MIDITimer> currentTimer;
         {
@@ -288,6 +292,15 @@ void PrerenderedEngine::RenderLoop(double initialStartTime)
         }
     }
 
+    double speed;
+    {
+        std::shared_ptr<MIDITimer> currentTimer;
+        { std::lock_guard<std::mutex> lock(timerMutex); currentTimer = timer; }
+        if (currentTimer) initialStartTime = currentTimer->Elapsed();
+        speed = currentTimer ? currentTimer->GetSpeed() : 1.0;
+    }
+    renderSpeed = speed;
+
     {
         std::lock_guard<std::mutex> lock(bufferMutex);
         bufferWritePos = 0;
@@ -299,10 +312,11 @@ void PrerenderedEngine::RenderLoop(double initialStartTime)
     {
         if (stopFlag) break;
 
-        double evTime = seq->timeBased ? (double)e.tick / TIME_BASED_MULTIPLIER : tempoMap->TicksToSecsFromMap(seq->resolution, e.tick);
+        double evTime = localSeq->timeBased ? (double)e.tick / TIME_BASED_MULTIPLIER : tempoMap->TicksToSecsFromMap(localSeq->resolution, e.tick);
         if (fps > 0.0)
         {
-            evTime = std::round(evTime * fps) / fps;
+            const double frame = speed / fps;
+            evTime = std::round(evTime / frame) * frame;
         }
 
         bool isNoteEvent = ((e.message & 0xF0) == 0x90 || (e.message & 0xF0) == 0x80);
@@ -316,7 +330,7 @@ void PrerenderedEngine::RenderLoop(double initialStartTime)
             bufferWritePos = bufferReadPos;
         }
 
-        double offset = (evTime - startTime) / renderSpeed;
+        double offset = (evTime - startTime) / speed;
         int targetSamplePos = (int)((double)SAMPLE_RATE * offset);
 
         int samples;
@@ -396,6 +410,9 @@ void PrerenderedEngine::TimerLoop()
 {
     bool lastPaused = false;
     float lastTimerTime = -1.0f;
+    double pendingSpeed = 1.0;
+    auto speedChangedAt = std::chrono::steady_clock::now();
+
     while (!timerCheckStop)
     {
         std::shared_ptr<MIDITimer> currentTimer;
@@ -406,7 +423,7 @@ void PrerenderedEngine::TimerLoop()
 
         if (currentTimer)
         {
-            const float currTime = currentTimer->Elapsed();
+            const double currTime = currentTimer->Elapsed();
             const bool paused = currentTimer->IsPaused();
 
             if (currentTimer->HasNavigatedRecently())
@@ -423,10 +440,15 @@ void PrerenderedEngine::TimerLoop()
                 lastTimerTime = currTime;
             }
 
-            const double currSpeed = std::max(currentTimer->GetSpeed(), 0.01);
-            if (!paused && std::abs(currSpeed - lastSpeed.load()) > 1e-4)
+            const double timerSpeed = currentTimer->GetSpeed();
+            if (timerSpeed != pendingSpeed)
             {
-                lastSpeed.store(currSpeed);
+                pendingSpeed = timerSpeed;
+                speedChangedAt = std::chrono::steady_clock::now();
+            }
+            else if (timerSpeed != renderSpeed &&
+                std::chrono::steady_clock::now() - speedChangedAt > std::chrono::milliseconds(100))
+            {
                 StartPrerender(true, currTime);
                 lastTimerTime = currTime;
             }
@@ -473,10 +495,9 @@ void PrerenderedEngine::StartPrerender(bool force, double time)
     if (!force)
     {
         const double playerTime = GetPlayerTime();
-        if (time + 0.1 > playerTime + GetBufferSeconds() || time + 0.01 < playerTime)
-        {
+        if (time + 0.1 > playerTime + GetBufferSeconds() * renderSpeed ||
+            time + 0.01 < playerTime)
             force = true;
-        }
     }
 
     if (force)
@@ -621,7 +642,7 @@ void PrerenderedEngine::EnsureDefaultSoundfont()
         if (!data) throw std::runtime_error("That's funny... the embedded soundfont data failed to load!");
 
         std::ofstream file;
-        file.open(defaultPath, std::ios::binary);
+        file.open(std::filesystem::path(defaultPath), std::ios::binary);
         file.write((char*)data, rSize);
         file.close();
     }

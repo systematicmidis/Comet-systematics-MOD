@@ -1,46 +1,40 @@
 #include "LoadingDialog.h"
 #include "../../MIDI/AbstractMIDILoader.h"
 
-void LoadingDialog::DrawContent()
+void LoadingDialog::DrawContent() 
 {
-	const bool loading = app->IsLoading();
-	const bool processingVisuals = !loading && app->IsProcessingVisuals();
-
-	if (loading)
+	bool pendingClose = false;
+	prog = app->GetProgress();
+	if (!prog)
 	{
-		prog = app->GetProgress();
-		if (!prog)
+		ImGui::Text("Waiting for load...");
+	}
+	else
+	{
+		ImGui::Text(prog->GetName().c_str());
+
+		for (int i = 0; i < prog->GetBarCount(); i++)
 		{
-			ImGui::Text("Waiting for load...");
+			double pVal = prog->GetBar(i)();
+			if (pVal > 0)
+				ImGui::ProgressBar(pVal, ImVec2(0.0f, 0.0f));
 		}
-		else
+
+		if (ImGui::Button(TRANSLATE("dialog.cancel").c_str()))
 		{
-			ImGui::Text(prog->GetName().c_str());
-
-			for (int i = 0; i < prog->GetBarCount(); i++)
-			{
-				double pVal = prog->GetBar(i)();
-				if (pVal > 0)
-					ImGui::ProgressBar(pVal, ImVec2(0.0f, 0.0f));
-			}
-
-			if (ImGui::Button("Cancel"))
-			{
-				prog->Stop();
-				Close();
-				std::cout << "Loading canceled" << std::endl;
-			}
+			prog->Stop();
+			pendingClose = true;
+			std::cout << "Loading canceled" << std::endl;
 		}
 	}
-	else if (processingVisuals)
+
+	if (!app->IsLoading())
 	{
-		// The MIDI is parsed; the selected renderer still needs its per-key store. This is part
-		// of opening the file, so it belongs here instead of a second floating progress window.
-		ImGui::Text("Processing Visuals");
-		ImGui::ProgressBar(app->GetVisualProcessingProgress(), ImVec2(320.0f, 0.0f));
-		ImGui::TextDisabled("Building the per-key data this renderer draws with.");
+		pendingClose = true;
 	}
 
-	if (!loading && !processingVisuals)
+	if (pendingClose)
+	{
 		Close();
+	}
 }

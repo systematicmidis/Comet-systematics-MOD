@@ -50,13 +50,10 @@ void AbstractMIDIRenderer::LoadSequence(MIDISequence* sequence)
 		return;
 	}
 
-	// The sequence has no ID in this fork, so its address identifies the loaded index. A reload
-	// creates a new sequence object, which rebuilds the index.
-	const uint64_t sequenceID = (uint64_t)(uintptr_t)sequence;
-	if (!keyIndexData || keyIndexData->sourceSequenceID != sequenceID)
+	if (!keyIndexData || keyIndexData->sourceSequenceID != sequence->GetSequenceID())
 	{
 		keyIndexData = std::make_unique<KeyNoteIndexData>();
-		keyIndexData->sourceSequenceID = sequenceID;
+		keyIndexData->sourceSequenceID = sequence->GetSequenceID();
 
 		const auto* sequences = &sequence->mergedNotes;
 		for (size_t key = 0; key < MIDI_KEYS; key++)

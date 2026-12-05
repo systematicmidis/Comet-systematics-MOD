@@ -23,10 +23,6 @@ public:
 	bool GetBoolean(const std::string& key, bool defaultValue) const;
 	float GetFloat(const std::string& key, float defaultValue) const;
 	std::string GetString(const std::string& key, const std::string& defaultValue) const;
-	// Returns the scalar exactly as written in the YAML file. Unlike GetString this never
-	// goes through numeric conversion, so values too large for int/float (e.g. a googol
-	// multiplier) round-trip losslessly.
-	std::string GetRawString(const std::string& key, const std::string& defaultValue) const;
 	std::optional<ImVec4> GetColor(const std::string& key) const;
 	std::optional<ConfigSection> GetSection(const std::string& key) const;
 
@@ -34,7 +30,6 @@ public:
 	E GetEnum(const std::string& key, E defaultValue, std::function<std::optional<E>(const std::string&)> parseEnum) const;
 private:
 	Map map;
-	std::unordered_map<std::string, std::string> rawScalars;
 
 	std::any YamlNodeToAny(const YAML::Node& node);
 };

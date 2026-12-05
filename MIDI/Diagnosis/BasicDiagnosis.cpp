@@ -1,10 +1,10 @@
 #include "BasicDiagnosis.h"
 #include "../AbstractMIDILoader.h"
-#include "App/MIDIApp.h"
-#include "App/Localization/Localization.h"
 #include <array>
 #include <algorithm>
 #include <iostream>
+#include "App/MIDIApp.h"
+#include "App/Localization/Localization.h"
 
 void BasicDiagnosis::Run()
 {

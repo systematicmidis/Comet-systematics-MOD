@@ -25,9 +25,10 @@ MIDILoader::MIDILoader(std::shared_ptr<InputStream> is)
 	this->is = is;
 }
 
-std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
+std::unique_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 {
 	running = true;
+	std::unique_ptr<MIDISequence> seq;
 
 	if (!file.empty())
 	{
@@ -39,14 +40,14 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 		auto filenameU8 = path.filename().u8string();
 		std::cout << "Loading file " << reinterpret_cast<const char*>(filenameU8.c_str()) << std::endl;
 		MIDIStreamInfo stream = OpenMIDIFileStream(path);
-		seq = std::make_shared<MIDISequence>("TODO");
+		seq = std::make_unique<MIDISequence>("TODO");
 		pis = stream.stream;
 	}
 	else
 	{
 		std::cout << "Loading stream" << std::endl;
 		// name = "Unnamed";
-		seq = std::make_shared<MIDISequence>();
+		seq = std::make_unique<MIDISequence>();
 		pis = std::make_shared<ProgressInputStream>(*(is.get()));
 	}
 
@@ -103,13 +104,10 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 		SetName(("Loading track " + std::to_string(trk + 1) + "/" + std::to_string(tracks)).c_str());
 
 		ParsedTrack results = LoadTrack(pis, noteTrackIdx);
-		
+
 		if (!results.notes.Empty())
 		{
 			seq->notes += results.notes.Size();
-			// Note track indices are the order note-bearing tracks appear in, which is exactly how
-			// the note data itself is tagged, so names line up with them.
-			seq->noteTrackNames.push_back(results.name);
 			notesToMerge.push_back(std::move(results.notes));
 			noteTrackIdx++;
 		}
@@ -131,10 +129,6 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 		else
 		{
 			seq->timeSignatures.emplace_back(0, 4, 4);
-		}
-		if (!results.keySignatures.empty())
-		{
-			seq->keySignatures.insert(seq->keySignatures.end(), results.keySignatures.begin(), results.keySignatures.end());
 		}
 		if (results.multiChannel) illegalTracks.push_back(trk);
 		seq->length = std::max(seq->length, results.length);
@@ -158,10 +152,8 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 	SetName("Starting event preprocessing");
 	auto& tempos = seq->tempos;
 	auto& timeSignatures = seq->timeSignatures;
-	auto& keySignatures = seq->keySignatures;
 	std::sort(tempos.begin(), tempos.end(), [](const auto& a, const auto& b) { return a.tick < b.tick; });
 	std::sort(timeSignatures.begin(), timeSignatures.end(), [](const auto& a, const auto& b) { return a.tick < b.tick; });
-	std::sort(keySignatures.begin(), keySignatures.end(), [](const auto& a, const auto& b) { return a.tick < b.tick; });
 
 	prog = -1;
 
@@ -184,15 +176,6 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 		timeSignatures.insert(timeSignatures.begin(), TimeSignatureEvent(0, 4, 4));
 	}
 
-	if (keySignatures.empty())
-	{
-		keySignatures.emplace_back(0, 0, false);
-	}
-	else if (keySignatures.front().tick > 0)
-	{
-		keySignatures.insert(keySignatures.begin(), KeySignatureEvent(0, 0, false));
-	}
-
 	seq->tracks.shrink_to_fit();
 	#pragma endregion
 
@@ -200,13 +183,15 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 	SetName("Merging events...");
 	std::cout << "  Parsing finished! Merging events..." << std::endl;
 
-	seq->mergedNotes = SequenceFuncs::MergeAndDistribute(std::move(notesToMerge));
-	seq->mergedEvents = SequenceFuncs::FlattenSequence(std::move(eventsToMerge));
+	NoteSequence mergedNotes = SequenceFuncs::FlattenSequence(std::move(notesToMerge));
+	std::vector<MIDIMessageEvent> mergedEvents = SequenceFuncs::FlattenSequence(std::move(eventsToMerge));
 
 	SetName("Finalizing (1/2)...");
 	std::cout << "  Finishing up" << std::endl;
+	seq->mergedNotes = SequenceFuncs::DistributeNotes(std::move(mergedNotes));
+	seq->mergedEvents = std::move(mergedEvents);
 	// really weird way to do this but ok
-	seq->tempoMap = std::make_shared<TempoMap>();
+	seq->tempoMap = std::make_unique<TempoMap>();
 	seq->tempoMap->RebuildTempoMap(seq.get());
 
 	// NEW: apply note bounds
@@ -231,7 +216,7 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 
 	SetName("Finalizing (2/2)...\nIndexing note blocks...");
 	size_t blockProgress = 0;
-	AddBar([this, &blockProgress]() { return (double)blockProgress / (double)seq->notes; });
+	AddBar([this, &blockProgress, &seq]() { return (double)blockProgress / (double)seq->notes; });
 
 	std::array<std::vector<NoteBlock>, MIDI_KEYS> noteBlockArray{};
 
@@ -297,12 +282,12 @@ std::shared_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 
 	prog = 1;
 
-	return seq;
+	return std::move(seq);
 }
 
 AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStream> is, int track)
 {
-	std::array<std::vector<size_t>, 2048> unendedNotes{};
+	std::array<std::vector<size_t>, MIDI_KEYS << 4> unendedNotes{};
 	size_t currNoteId = 0;
 
 	uint8_t hdr[4];
@@ -314,7 +299,7 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 	is->Read(hdr, 4);
 	const uint32_t trackLength = ToInt(hdr);
 
-	auto trackData = std::make_unique<uint8_t[]>(trackLength);
+	auto trackData = std::make_unique_for_overwrite<uint8_t[]>(trackLength);
 	is->Read(trackData.get(), trackLength); // may take up more memory than the buffered reader approach but oh well
 
 	const uint8_t* p = trackData.get();
@@ -372,19 +357,6 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 							// 3 and 4 are omitted until it's actually needed
 							midiTrack.timeSignatures.emplace_back(tick, numerator, denominator);
 						}
-						p += len;
-						continue;
-					case 0x59:
-						// Key signature: one signed byte of sharps/flats, one byte major/minor.
-						if (len >= 2)
-						{
-							midiTrack.keySignatures.emplace_back(tick, (int8_t)p[0], p[1] != 0);
-						}
-						p += len;
-						continue;
-					case 0x03:
-						// Track name, shown by the per-track multiplier settings.
-						midiTrack.name = SanitizeTrackName(p, len);
 						p += len;
 						continue;
 					case 0x0A:
@@ -460,14 +432,15 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 				{
 					if (p >= end) break;
 					++p; // velocity, ignored
-					if (data1 >= MIDI_KEYS) continue; // disregard keys past the 0-255 display range
+					if (data1 >= MIDI_KEYS) continue; // disregard of notes above key 127
 
 					auto& un = unendedNotes[((size_t)data1 << 4) | (size_t)channel];
 					if (!un.empty())
 					{
 						size_t n = un.back();
 						un.pop_back();
-						midiTrack.notes.gate[n] = tick - midiTrack.notes.tick[n];
+						NoteSequence& keyNotes = midiTrack.notes;
+						keyNotes.gate[n] = tick - keyNotes.tick[n];
 					}
 
 					continue;
@@ -479,21 +452,21 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 						if (p >= end) break;
 						uint8_t vel = *p++;
 
-						if (data1 >= MIDI_KEYS) continue; // disregard keys past the 0-255 display range
+						if (data1 >= MIDI_KEYS) continue; // disregard of notes above key 127
 						
 						auto& un = unendedNotes[((size_t)data1 << 4) | (size_t)channel];
 
 						if (vel > 0)
 						{
 							midiTrack.notes.Emplace(track, channel, tick, data1, (uint32_t)(-1), vel);
-							un.push_back(currNoteId);
-							currNoteId++;
+							un.push_back(midiTrack.notes.Size() - 1);
 						}
 						else if (!un.empty())
 						{
 							size_t n = un.back();
 							un.pop_back();
-							midiTrack.notes.gate[n] = tick - midiTrack.notes.tick[n];
+							NoteSequence& keyNotes = midiTrack.notes;
+							keyNotes.gate[n] = tick - keyNotes.tick[n];
 						}
 
 						continue;

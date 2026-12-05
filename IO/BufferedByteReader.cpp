@@ -1,10 +1,9 @@
 #include "BufferedByteReader.h"
-#include <algorithm>
 #include <cstring>
 
 BufferedByteReader::BufferedByteReader(std::shared_ptr<std::ifstream> stream, size_t start, size_t length, size_t bufferLength, std::mutex* mtx)
-	: InputStream(stream)
 {
+	this->stream = stream;
 	this->mtx = mtx;
 	this->bufferLength = bufferLength;
 	if (this->bufferLength > length)
@@ -15,6 +14,7 @@ BufferedByteReader::BufferedByteReader(std::shared_ptr<std::ifstream> stream, si
 	this->bufferPos = 0;
 	this->start = start;
 	this->length = length;
+	this->size = length;
 	this->bytes = new uint8_t[this->bufferLength];
 
 	UpdateBuffer();
@@ -59,7 +59,7 @@ void BufferedByteReader::Seek(size_t offset, int whence)
 		bufferPos = (size_t)realOffset - bufferStart;
 		return;
 	}
-	bufferStart = (size_t)realOffset;
+	bufferStart = realOffset;
 	bufferPos = 0;
 
 	UpdateBuffer();

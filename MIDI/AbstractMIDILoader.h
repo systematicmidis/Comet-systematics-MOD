@@ -74,23 +74,11 @@ public:
 	{
 		this->loadOnlyNotes = loadOnlyNotes;
 	}
-	// Layered DeDupe options; only the multi-threaded loader acts on them.
-	void SetLayeredDedupe(bool deduplicateRepeatedTracks, bool assumeLayerRepeats, bool riskyFastDedupe = false)
-	{
-		this->deduplicateRepeatedTracks = deduplicateRepeatedTracks;
-		this->assumeLayerRepeats = assumeLayerRepeats;
-		this->riskyFastDedupe = riskyFastDedupe;
-	}
-	virtual std::shared_ptr<MIDISequence> Load(bool timeBasedLoading = false) = 0;
+	virtual std::unique_ptr<MIDISequence> Load(bool timeBasedLoading = false) = 0;
 	virtual void Stop() { Progress::Stop(); }
 
 protected:
 	bool loadOnlyNotes = false;
-	bool deduplicateRepeatedTracks = true;
-	// Tracks are only treated as repeats when their bytes match: two layers of a black MIDI
-	// usually have the same length but different notes or names, and merging those loses names.
-	bool assumeLayerRepeats = false;
-	bool riskyFastDedupe = false;
 
 	struct MIDIStreamInfo
 	{
@@ -102,38 +90,12 @@ protected:
 	struct ParsedTrack
 	{
 		NoteSequence notes;
-		// Notes that were exact repeats of a still-open note at the same tick. They are redundant
-		// (a second note-on for a note that is already on), so they are counted but not stored.
-		uint64_t repeatedNotes = 0;
 		std::vector<MIDIMessageEvent> messages;
 		std::vector<TempoEvent> tempos;
 		std::vector<TimeSignatureEvent> timeSignatures;
-		std::vector<KeySignatureEvent> keySignatures;
-		std::string name;
 		long length = 0;
-		uint32_t maxGate = 0;
 		bool multiChannel = false;
 	};
-
-	// Track name meta events are free-form bytes; keep them short and printable so they can be
-	// listed in the settings without dragging control characters into the UI.
-	static std::string SanitizeTrackName(const uint8_t* data, uint32_t length)
-	{
-		std::string name;
-		name.reserve(std::min<std::size_t>(length, 64));
-
-		for (uint32_t i = 0; i < length && name.size() < 64; i++)
-		{
-			const uint8_t c = data[i];
-			if (c >= 32 && c < 127)
-				name.push_back((char)c);
-		}
-
-		while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
-		while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
-
-		return name;
-	}
 
 	MIDIStreamInfo OpenMIDIFileStream(const std::filesystem::path& path)
 	{

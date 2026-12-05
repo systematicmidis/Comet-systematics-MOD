@@ -1,30 +1,15 @@
 #include "MIDIPlayerConfig.h"
-#include <algorithm>
 #include <yaml-cpp/yaml.h>
 #include "ConfigSection.h"
 #include <optional>
 #include <fstream>
 #include <iostream>
-#include <cstdlib>
 #include "Utils.h"
 #include <filesystem>
-
-#define LOAD_VAL(n, key, target) \
-        if (n && n[key]) { target = n[key].as<std::decay_t<decltype(target)>>(); }
-
-#define LOAD_COLOR(n, key, var, def) \
-		uint32_t col = Utils::PackRGBA(def.x, def.y, def.z, def.w, Utils::ARGB); \
-		LOAD_VAL(n, key, col); \
-		auto var = Utils::UnpackRGBA(col, Utils::ARGB);
+#include "ConfigUtils.h"
 
 void MIDIPlayerConfig::LoadConfigOrDefault()
 {
-	if (std::getenv("COMET_SAFE_MODE") != nullptr)
-	{
-		std::cout << "Safe mode: ignoring config.yml and using defaults" << std::endl;
-		return;
-	}
-
 	std::optional<ConfigSection> config;
 	try
 	{
@@ -38,26 +23,13 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 		YAML::Node root = YAML::Load(stream);
 		config = ConfigSection(root);
 
-		const int configVersion = config->GetInt("version", 1);
-		this->version = configVersion;
-		if (configVersion < 3)
-			std::cout << "Migrating config version " << configVersion
-				<< " to 3; removed features keep their defaults." << std::endl;
-
-		// Report sections this build no longer reads instead of dropping them silently.
-		ignoredConfigSections.clear();
-		for (const char* section : { "banner", "bannerAnimation", "language", "omnimidi" })
-		{
-			if (root[section])
-				ignoredConfigSections.emplace_back(section);
-		}
-
 		std::optional<ConfigSection> appSec = config->GetSection("app");
 		
 		if (appSec)
 		{
 			ConfigApp app;
 			app.currThemeID = appSec->GetInt("themeID", 0);
+			app.language = appSec->GetString("language", "en-US");
 			this->app = app;
 		}
 
@@ -70,12 +42,14 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			overlay.selectedFontPath = overlaySec->GetString("fontPath", "");
 
 			{
-				LOAD_COLOR(root["overlay"], "background", bgColRgba, overlay.backgroundCol);
+				std::array<float, 4> bgColRgba{};
+				Config::LoadColor(root["overlay"], "background", bgColRgba, overlay.backgroundCol);
 				overlay.backgroundCol = ImVec4(bgColRgba[0], bgColRgba[1], bgColRgba[2], bgColRgba[3]);
 			}
 
 			{
-				LOAD_COLOR(root["overlay"], "text", txtColRgba, overlay.textCol);
+				std::array<float, 4> txtColRgba{};
+				Config::LoadColor(root["overlay"], "text", txtColRgba, overlay.textCol);
 				overlay.textCol = ImVec4(txtColRgba[0], txtColRgba[1], txtColRgba[2], 1.0);
 			}
 
@@ -85,78 +59,14 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			this->overlayInfo = overlay;
 		}
 
-		std::optional<ConfigSection> graphSec = config->GetSection("graph");
-		if (graphSec)
-		{
-			ConfigGraph graph;
-			graph.enabled = graphSec->GetBoolean("enabled", false);
-			graph.separate = graphSec->GetBoolean("separate", false);
-			graph.windowSeconds = graphSec->GetFloat("windowSeconds", 10.0f);
-			graph.widthFraction = graphSec->GetFloat("widthFraction", 0.32f);
-			graph.heightFraction = graphSec->GetFloat("heightFraction", 0.40f);
-			graph.zoomOutMinSeconds = graphSec->GetFloat("zoomOutMinSeconds", 1.0f);
-			graph.zoomOutMaxSeconds = graphSec->GetFloat("zoomOutMaxSeconds", 3.0f);
-			graph.alignment = static_cast<NoteCounterAlignment>(graphSec->GetInt("alignment", static_cast<int>(NoteCounterAlignment::TopLeft)));
-
-			{
-				LOAD_COLOR(root["graph"], "npsColor", npsRgba, graph.npsColor);
-				graph.npsColor = ImVec4(npsRgba[0], npsRgba[1], npsRgba[2], 1.0f);
-			}
-
-			{
-				LOAD_COLOR(root["graph"], "polyColor", polyRgba, graph.polyColor);
-				graph.polyColor = ImVec4(polyRgba[0], polyRgba[1], polyRgba[2], 1.0f);
-			}
-
-			this->graph = graph;
-		}
-
-		std::optional<ConfigSection> introSec = config->GetSection("introCard");
-		if (introSec)
-		{
-			ConfigIntroCard card;
-			card.enabled = introSec->GetBoolean("enabled", true);
-			card.showInPreview = introSec->GetBoolean("showInPreview", true);
-			card.duration = std::clamp(introSec->GetFloat("duration", 4.6f), 1.0f, 10.0f);
-			card.artworkPath = introSec->GetString("artwork", "");
-			{
-				LOAD_COLOR(root["introCard"], "accent", introRgba, card.accent);
-				card.accent = ImVec4(introRgba[0], introRgba[1], introRgba[2], 1.0f);
-			}
-			this->introCard = card;
-		}
-
 		std::optional<ConfigSection> midiSec = config->GetSection("midi");
 		if (midiSec)
 		{
 			ConfigMIDI midi;
-			midi.multithreadedLoading = midiSec->GetBoolean("multithreaded", true);
+			midi.multithreadedLoading = midiSec->GetBoolean("multithreaded", false);
 			midi.timeBasedLoading = midiSec->GetBoolean("timeBased", false);
-			midi.playSpeed = std::clamp(midiSec->GetFloat("playSpeed", 1.0f), 0.25f, 3.0f);
-			midi.cjcmcgPath = midiSec->GetString("cjcmcgPath", "");
-
-			bool deduplicateLayers = midiSec->GetBoolean("deduplicateLayers", true);
-			if (!(root["midi"] && root["midi"]["deduplicateLayers"]))
-			{
-				// Configs written before the sub-options were merged keep their old main switch.
-				std::optional<ConfigSection> legacyDedupe = config->GetSection("layeredDeDupe");
-				if (legacyDedupe)
-					deduplicateLayers = legacyDedupe->GetBoolean("deduplicateRepeatedTracks", true);
-			}
-			midi.deduplicateLayers = deduplicateLayers;
 
 			this->midi = midi;
-		}
-
-		rememberFilePresets = config->GetBoolean("rememberFilePresets", false);
-		if (root["filePresets"] && root["filePresets"].IsMap())
-		{
-			for (const auto& entry : root["filePresets"])
-			{
-				const std::string key = entry.first.as<std::string>("");
-				if (!key.empty() && entry.second.IsMap())
-					filePresets[key] = entry.second;
-			}
 		}
 
 		std::optional<ConfigSection> navigationSec = config->GetSection("navigation");
@@ -169,45 +79,7 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 
 			this->navigation = navigation;
 		}
-
-		std::optional<ConfigSection> multiplierSec = config->GetSection("multiplier");
-		if (multiplierSec)
-		{
-			ConfigMultiplier multiplier;
-			multiplier.enabled = multiplierSec->GetBoolean("enabled", false);
-			multiplier.value = Utils::NormalizeDecimalDigits(multiplierSec->GetRawString("value", "1"));
-			multiplier.melodyNotes = (uint64_t)std::max(0, multiplierSec->GetInt("melodyNotes", 0));
-			multiplier.npsPolyBoostThreshold = (uint64_t)std::max(0, multiplierSec->GetInt("npsPolyThreshold", 0));
-			multiplier.randomizePresets = multiplierSec->GetBoolean("randomizePresets", false);
-			multiplier.multiplyGraph = multiplierSec->GetBoolean("multiplyGraph", true);
-
-			// Tracks the multiplier leaves alone. Stored as a sequence so it can grow with the file.
-			const YAML::Node unmultiplied = root["multiplier"] && root["multiplier"]["unmultipliedTracks"]
-				? root["multiplier"]["unmultipliedTracks"]
-				: YAML::Node();
-
-			if (unmultiplied && unmultiplied.IsSequence())
-			{
-				for (const YAML::Node& entry : unmultiplied)
-				{
-					// Every note packs at most 13 bits of track index, so anything larger is junk.
-					const int track = entry.as<int>(-1);
-					if (track >= 0 && track < 8192)
-						multiplier.unmultipliedTracks.push_back((uint16_t)track);
-				}
-			}
-
-			this->multiplier = multiplier;
-		}
-
-		std::optional<ConfigSection> crashSec = config->GetSection("crashReports");
-		if (crashSec)
-		{
-			ConfigCrashReports crashReports;
-			crashReports.enabled = crashSec->GetBoolean("enabled", false);
-			this->crashReports = crashReports;
-		}
-
+		
 		std::optional<ConfigSection> renderSec = config->GetSection("render");
 		if (renderSec)
 		{
@@ -219,13 +91,15 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			render.SetVSync(renderSec->GetBoolean("vsync", true));
 
 			{
-				LOAD_COLOR(root["render"], "background", bgColRgba, render.GetBackground());
+				std::array<float, 4> bgColRgba{};
+				Config::LoadColor(root["render"], "background", bgColRgba, render.GetBackground());
 				render.SetBackground(bgColRgba[0], bgColRgba[1], bgColRgba[2]);
 			}
 
 			{
-				LOAD_COLOR(root["render"], "bar", barColRgba, render.GetBarColor());
-				render.SetBarColor(barColRgba[0], barColRgba[1], barColRgba[2]);
+				std::array<float, 4> barColorRgba{};
+				Config::LoadColor(root["render"], "bar", barColorRgba, render.GetBarColor());
+				render.SetBarColor(barColorRgba[0], barColorRgba[1], barColorRgba[2]);
 			}
 
 			render.SetUseColorsFromImage(renderSec->GetBoolean("useImageColors", false));
@@ -245,8 +119,6 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 
 			render.showCounter = renderSec->GetBoolean("showCounter", true);
 			render.showStats = renderSec->GetBoolean("showStats", true);
-			render.showScore = renderSec->GetBoolean("showScore", false);
-			render.scoreScale = std::clamp(renderSec->GetInt("scoreScale", 50), 15, 100);
 
 			this->render = render;
 		}
@@ -254,14 +126,6 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 		if (root["audio"])
 		{
 			audioSettings = root["audio"];
-
-			// Before version 3, index 0 was OmniMIDI, 1 was Prerendered and 2 was Maestro.
-			// OmniMIDI is gone, so keep a saved internal engine instead of resetting it.
-			if (configVersion < 3 && audioSettings["currentEngine"])
-			{
-				const int legacyEngine = audioSettings["currentEngine"].as<int>(-1);
-				audioSettings["currentEngine"] = legacyEngine == 2 ? 1 : 0;
-			}
 		}
 		
 		if (root["renderers"])
@@ -271,30 +135,17 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 	}
 	catch (...)
 	{
-		std::cout << "Failed to load config (config.yml). Backing it up and using defaults." << std::endl;
-
-		// Keep the bad file so the user can inspect it, but stop every launch from failing on the
-		// same malformed YAML. A previous backup is retained as config.yml.broken.prev.
-		std::error_code error;
-		const std::filesystem::path original("./config.yml");
-		if (std::filesystem::exists(original, error))
-		{
-			const std::filesystem::path backup("./config.yml.broken");
-			const std::filesystem::path previous("./config.yml.broken.prev");
-			std::filesystem::remove(previous, error);
-			if (std::filesystem::exists(backup, error))
-				std::filesystem::rename(backup, previous, error);
-			std::filesystem::rename(original, backup, error);
-		}
+		std::cout << "Failed to load config (config.yaml). Using a default config." << std::endl;
 	}
 }
 
 void MIDIPlayerConfig::SaveConfig()
 {
 	YAML::Node config;
-	config["version"] = 3;
+	config["version"] = 2;
 
 	config["app"]["themeID"] = app.currThemeID;
+	config["app"]["language"] = app.language;
 
 	config["overlay"]["scale"] = overlayInfo.scale;
 	config["overlay"]["blurBehind"] = overlayInfo.blurBehind;
@@ -304,56 +155,12 @@ void MIDIPlayerConfig::SaveConfig()
 	config["overlay"]["style"] = static_cast<int>(overlayInfo.overlayStyle);
 	config["overlay"]["alignment"] = static_cast<int>(overlayInfo.overlayAlignment);
 
-	config["graph"]["enabled"] = graph.enabled;
-	config["graph"]["separate"] = graph.separate;
-	config["graph"]["windowSeconds"] = graph.windowSeconds;
-	config["graph"]["widthFraction"] = graph.widthFraction;
-	config["graph"]["heightFraction"] = graph.heightFraction;
-	config["graph"]["zoomOutMinSeconds"] = graph.zoomOutMinSeconds;
-	config["graph"]["zoomOutMaxSeconds"] = graph.zoomOutMaxSeconds;
-	config["graph"]["alignment"] = static_cast<int>(graph.alignment);
-	config["graph"]["npsColor"] = Utils::EncodeColor(graph.npsColor);
-	config["graph"]["polyColor"] = Utils::EncodeColor(graph.polyColor);
-
 	config["midi"]["multithreaded"] = midi.multithreadedLoading;
 	config["midi"]["timeBased"] = midi.timeBasedLoading;
-	config["midi"]["playSpeed"] = midi.playSpeed;
-	config["midi"]["deduplicateLayers"] = midi.deduplicateLayers;
-	config["midi"]["cjcmcgPath"] = midi.cjcmcgPath;
 
 	config["navigation"]["alwaysHideBar"] = navigation.alwaysHideBar;
 	config["navigation"]["seekForwardSeconds"] = navigation.seekForwardSeconds;
 	config["navigation"]["seekBackwardSeconds"] = navigation.seekBackwardSeconds;
-
-	config["multiplier"]["enabled"] = multiplier.enabled;
-	config["multiplier"]["value"] = multiplier.value;
-	config["multiplier"]["melodyNotes"] = (long long)multiplier.melodyNotes;
-	config["multiplier"]["npsPolyThreshold"] = (long long)multiplier.npsPolyBoostThreshold;
-	config["multiplier"]["randomizePresets"] = multiplier.randomizePresets;
-	config["multiplier"]["multiplyGraph"] = multiplier.multiplyGraph;
-	config["multiplier"]["unmultipliedTracks"] = YAML::Node(YAML::NodeType::Sequence);
-	for (uint16_t track : multiplier.unmultipliedTracks)
-		config["multiplier"]["unmultipliedTracks"].push_back((int)track);
-
-	config["crashReports"]["enabled"] = crashReports.enabled;
-
-	config["introCard"]["enabled"] = introCard.enabled;
-	config["introCard"]["showInPreview"] = introCard.showInPreview;
-	config["introCard"]["duration"] = introCard.duration;
-	config["introCard"]["accent"] = Utils::EncodeColor(introCard.accent);
-	config["introCard"]["artwork"] = introCard.artworkPath;
-
-	config["rememberFilePresets"] = rememberFilePresets;
-
-	{
-		YAML::Node presets;
-		for (const auto& [path, preset] : filePresets)
-		{
-			if (!path.empty() && preset.IsMap())
-				presets[path] = preset;
-		}
-		config["filePresets"] = presets;
-	}
 
 	config["render"]["width"] = render.GetWidth();
 	config["render"]["height"] = render.GetHeight();
@@ -372,8 +179,6 @@ void MIDIPlayerConfig::SaveConfig()
 
 	config["render"]["showCounter"] = render.showCounter;
 	config["render"]["showStats"] = render.showStats;
-	config["render"]["showScore"] = render.showScore;
-	config["render"]["scoreScale"] = render.scoreScale;
 
 	if (audioSettings.IsDefined())
 	{
@@ -385,27 +190,6 @@ void MIDIPlayerConfig::SaveConfig()
 		config["renderers"] = renderersSettings;
 	}
 
-	// Write through a temporary file and keep the previous good copy. A crash or a full disk
-	// can then leave either the old config or the new one, never a half-written YAML file.
-	std::error_code error;
-	if (std::filesystem::exists("./config.yml", error))
-	{
-		std::filesystem::copy_file("./config.yml", "./config.yml.bak",
-			std::filesystem::copy_options::overwrite_existing, error);
-	}
-
-	const std::filesystem::path target("./config.yml");
-	const std::filesystem::path temporary("./config.yml.tmp");
-	{
-		std::ofstream file(temporary);
-		file << config;
-	}
-
-	std::filesystem::rename(temporary, target, error);
-	if (error)
-	{
-		// Some filesystems do not replace an existing file with rename; remove and retry.
-		std::filesystem::remove(target, error);
-		std::filesystem::rename(temporary, target, error);
-	}
+	std::ofstream file("./config.yml");
+	file << config;
 }

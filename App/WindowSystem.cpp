@@ -42,6 +42,16 @@ Window::Window(WindowSystem* system, GLFWwindow* handle, WindowState st, Window*
 	: state(std::move(st)), system(system), handle(handle), parent(parent), isMain(isMain), shown(isMain)
 {
 	glfwSetWindowUserPointer(handle, this);
+	glfwSetFramebufferSizeCallback(handle, [](GLFWwindow* h, int w, int hgt)
+		{
+			auto* self = static_cast<Window*>(glfwGetWindowUserPointer(h));
+			if (!self) return;
+			GLFWwindow* prev = glfwGetCurrentContext();
+			glfwMakeContextCurrent(h);
+			glViewport(0, 0, w, hgt);
+			if (self->onResize) self->onResize(w, hgt);
+			glfwMakeContextCurrent(prev);
+		});
 
 	glfwMakeContextCurrent(handle);
 	glfwSwapInterval(state.vsync ? 1 : 0);
@@ -57,24 +67,6 @@ Window::Window(WindowSystem* system, GLFWwindow* handle, WindowState st, Window*
 
 	ImGui_ImplGlfw_InitForOpenGL(handle, true);
 	ImGui_ImplOpenGL3_Init(system->glslVersion.c_str());
-
-	// Install this *after* ImGui's backend so it wins: the main window's renderer needs the
-	// resize callback (the framebuffer it renders into is resized there). Keep ImGui's display
-	// size in sync here because its own framebuffer callback has just been replaced.
-	glfwSetFramebufferSizeCallback(handle, [](GLFWwindow* h, int w, int hgt)
-		{
-			auto* self = static_cast<Window*>(glfwGetWindowUserPointer(h));
-			if (!self) return;
-			GLFWwindow* prev = glfwGetCurrentContext();
-			ImGuiContext* prevIm = ImGui::GetCurrentContext();
-			glfwMakeContextCurrent(h);
-			ImGui::SetCurrentContext(self->ctx);
-			ImGui::GetIO().DisplaySize = ImVec2((float)w, (float)hgt);
-			glViewport(0, 0, w, hgt);
-			if (self->onResize) self->onResize(w, hgt);
-			glfwMakeContextCurrent(prev);
-			ImGui::SetCurrentContext(prevIm);
-		});
 }
 
 Window::~Window()
@@ -144,7 +136,7 @@ void Window::Present()
 	glfwSwapBuffers(handle);
 }
 
-void Window::UpdateAndRender()
+void Window::UpdateAndRender(const std::function<void()>& ui)
 {
 	BeginFrame();
 
@@ -176,27 +168,22 @@ void Window::UpdateAndRender()
 		ImGui::Begin("##root", nullptr, flags);
 		ImGui::PopStyleVar(2);
 
-		if (content) content();
+		if (ui) ui();
 		ImGuiWindow* win = ImGui::GetCurrentWindow();
 		wanted = ImVec2(win->ContentSize.x + st.WindowPadding.x * 2.0f,
-			win->ContentSize.y + st.WindowPadding.y * 2.0f);
+						win->ContentSize.y + st.WindowPadding.y * 2.0f);
 		ImGui::End();
 
 		ImGui::PopStyleColor(2);
 	}
-	else if (content)
+	else if (ui)
 	{
-		content();
+		ui();
 	}
 
 	EndFrame();
 	if (state.fitToContent) ApplyFitSize(wanted);
-	else if (!shown && ++framesRendered >= FIT_SIZE_FRAMES)
-	{
-		glfwShowWindow(handle);
-		shown = true;
-		glfwFocusWindow(handle);
-	}
+	else if (!shown && ++framesRendered >= FIT_SIZE_FRAMES) { glfwShowWindow(handle); shown = true; }
 	Present();
 }
 
@@ -204,7 +191,7 @@ void Window::ApplyFitSize(ImVec2 wanted)
 {
 	int w, h;
 	glfwGetWindowSize(handle, &w, &h);
-
+	
 	int maxH = 4000;
 	if (GLFWmonitor* m = glfwGetPrimaryMonitor())
 		if (const GLFWvidmode* vm = glfwGetVideoMode(m)) maxH = vm->height - 100;
@@ -221,7 +208,6 @@ void Window::ApplyFitSize(ImVec2 wanted)
 	{
 		glfwShowWindow(handle);
 		shown = true;
-		glfwFocusWindow(handle);
 	}
 }
 
@@ -375,7 +361,7 @@ Window* WindowSystem::OpenWindow(WindowState state, Window* parent)
 	windows.push_back(std::unique_ptr<Window>(new Window(this, handle, std::move(state), parent, first)));
 	Window* w = windows.back().get();
 
-	if (!first && parent) SetNativeOwner(w->handle, parent->handle);
+	if (!first) SetNativeOwner(w->handle, parent->handle);
 
 	ApplyIcon(*w);
 	if (!first) w->CenterOnParent();
@@ -400,7 +386,7 @@ void WindowSystem::UpdateChildren()
 	for (size_t i = 1; i < windows.size(); ++i)
 	{
 		Window* w = windows[i].get();
-		if (!w->ShouldClose()) w->UpdateAndRender();
+		if (!w->ShouldClose()) w->UpdateAndRender(w->content);
 	}
 	ReapClosed();
 }

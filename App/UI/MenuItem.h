@@ -2,7 +2,6 @@
 
 #include <string>
 #include <functional>
-#include <utility>
 #include <vector>
 #include "imgui.h"
 
@@ -34,7 +33,7 @@ public:
 
 	MenuButton(std::string label, std::function<void()> clickAction, bool enabled)
 	{
-		this->label = std::move(label);
+		this->label = label;
 		this->clickAction = clickAction;
 		this->enabled = enabled;
 	}
@@ -55,7 +54,7 @@ class MenuCheckbox : public MenuItem
 public:
 	MenuCheckbox(std::string label, bool* valuePtr)
 	{
-		this->label = std::move(label);
+		this->label = label;
 		this->valuePtr = valuePtr;
 	}
 
@@ -72,7 +71,7 @@ class SubMenu : public MenuItem
 public:
 	SubMenu(std::string label)
 	{
-		this->label = std::move(label);
+		this->label = label;
 	}
 	void Draw() override
 	{

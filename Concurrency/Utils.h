@@ -46,7 +46,7 @@ namespace Utils
 					try
 					{
 						size_t wIdx = 0;
-						while (!failed.load(std::memory_order_relaxed) &&
+						while (!failed.load(std::memory_order_relaxed) && 
 							(wIdx = currIdx.fetch_add(1, std::memory_order_relaxed)) < size)
 						{
 							func(*(first + wIdx));

@@ -57,7 +57,9 @@ void NavigationBar::Draw()
 {
 	if (!app->IsGLReady()) return;
 	TryLoadUITextures();
-
+	
+	auto* config = app->GetConfig();
+	Localization* localization = app->GetLocalization();
 	ImGuiViewport* viewport = ImGui::GetMainViewport();
 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 2));
@@ -97,8 +99,6 @@ void NavigationBar::Draw()
 	{
 		float imageSize = frameHeight - framePadding * 2.0f;
 		MIDITimer* timer = app->GetTimer().get();
-		Localization* localization = app->GetLocalization();
-		MIDIPlayerConfig* config = app->GetConfig();
 		// top bar
 		{
 			{
@@ -173,9 +173,10 @@ void NavigationBar::Draw()
 
 			ImGui::SameLine();
 			VerticalSeparator(0.0f, true);
-			ImGui::SameLine();
 
+			ImGui::SameLine();
 			ImGui::SetNextItemWidth(170);
+
 			int viewTicks = static_cast<int>(renderView->viewTicks);
 
 			if (ThinSlider::Draw<int>("##navNoteSize", &viewTicks, 48, 7680, "", ImGuiSliderFlags_Logarithmic))
@@ -185,33 +186,25 @@ void NavigationBar::Draw()
 
 			if (ImGui::IsItemHovered())
 			{
-				ImGui::SetTooltip("%s", TRANSLATE("nav.notesize").c_str());
+				ImGui::SetTooltip(TRANSLATE("nav.notesize").c_str());
 			}
 
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(120);
-			float playbackSpeed = config->midi.playSpeed;
-			if (ThinSlider::Draw<float>("##navPlaybackSpeed", &playbackSpeed, 0.25f, 3.0f, "%.2fx"))
+			ImGui::Dummy(ImVec2{ 7.5f, -FLT_MAX });
+			ImGui::SameLine();
+;			ImGui::SetNextItemWidth(170);
+
+			float playbackSpeed = static_cast<float>(config->midi.playSpeed);
+			if (ThinSlider::Draw<float>("##playbackSpeed", &playbackSpeed, 0.01f, 3.0f, "%.2f",
+				ImGuiSliderFlags_None, 0.25f, true, 1.0f))
 			{
-				// Snap to the 0.25x steps the beta slider uses, so the readout never lands on 1.07x.
-				const float snapped = std::round(std::clamp(playbackSpeed, 0.25f, 3.0f) * 4.0f) / 4.0f;
-				config->midi.playSpeed = snapped;
-				timer->ChangeSpeed(snapped);
+				config->midi.playSpeed = std::clamp(playbackSpeed, 0.01f, 3.0f);
+				timer->ChangeSpeed(config->midi.playSpeed);
 			}
 
 			if (ImGui::IsItemHovered())
 			{
-				ImGui::SetTooltip("%s", localization->Get("nav.playspeed", "Playback speed").c_str());
-			}
-
-			if (ImGui::BeginPopupContextItem("##navSpeedCtx"))
-			{
-				if (ImGui::MenuItem("Reset to 1.00x"))
-				{
-					config->midi.playSpeed = 1.0f;
-					timer->ChangeSpeed(1.0f);
-				}
-				ImGui::EndPopup();
+				ImGui::SetTooltip(TRANSLATE("nav.playspeed").c_str());
 			}
 		}
 

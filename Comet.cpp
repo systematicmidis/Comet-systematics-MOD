@@ -1,40 +1,52 @@
-#include "Comet.h"
+﻿#include "Comet.h"
 #include "App/MainWindow.h"
-#include "Telemetry/CometLog.h"
-#include "Telemetry/CrashReporter.h"
-#include "UpdateBuilder.h"
-#include <cstring>
-#include <cstdlib>
 #include <string>
 #include <curl/curl.h>
 #include <filesystem>
 #include "Utils.h"
 
-#ifndef COMET_BUILD_CONFIG
-#define COMET_BUILD_CONFIG "unknown"
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>   // CommandLineToArgvW (link Shell32.lib, MSVC auto-links it via pragma below)
+#pragma comment(lib, "Shell32.lib")
 #endif
 
-namespace
+// returns the file passed on the command line (absolute, UTF-8), or "" if none
+static std::string GetLaunchFile()
 {
-	bool HasArgument(int argc, char** argv, const char* wanted)
-	{
-		for (int i = 1; i < argc; ++i)
-		{
-			if (std::strcmp(argv[i], wanted) == 0)
-				return true;
-		}
+	std::filesystem::path p;
 
-		return false;
+#ifdef _WIN32
+	int argc = 0;
+	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (argv)
+	{
+		if (argc >= 2) p = argv[1];
+		LocalFree(argv);
 	}
+#endif
+
+	if (p.empty()) return "";
+
+	std::error_code ec;
+	p = std::filesystem::absolute(p, ec);
+	if (ec || !std::filesystem::is_regular_file(p, ec))
+	{
+		std::cerr << "Launch file not usable: " << p.string() << std::endl;
+		return "";
+	}
+
+	auto u8 = p.u8string();
+	return std::string(u8.begin(), u8.end());
 }
 
-int main(int argc, char** argv)
+int main()
 {
-	// Capture Comet's own console output from the very start so a crash report carries context.
-	CometLog::Install();
+	const std::string launchFile = GetLaunchFile();
 
-	// find where Comet is and set the current dir to that so it can find the assets even if
-	// it was launched from somewhere else
+	// find where Comet is and set the current dir to that so it can find the assets even if it was launched from somewhere else
 	std::filesystem::path exeDir = Utils::GetExecutableDirectory();
 	if (!exeDir.empty())
 	{
@@ -43,46 +55,12 @@ int main(int argc, char** argv)
 		if (ec) std::cerr << "Failed to set working directory: " << ec.message() << std::endl;
 	}
 
-	if (HasArgument(argc, argv, "--safe-mode"))
-	{
-#if defined(_WIN32)
-		_putenv_s("COMET_SAFE_MODE", "1");
-#else
-		setenv("COMET_SAFE_MODE", "1", 1);
-#endif
-	}
-
-	// A path argument opens that MIDI once the window exists, which is also how the release build
-	// gets exercised without a file dialog.
-	std::string startupMIDI;
-	for (int i = 1; i < argc; ++i)
-	{
-		if (argv[i] == nullptr || argv[i][0] == '-') continue;
-		startupMIDI = argv[i];
-		break;
-	}
-
-	// An update installed earlier left the previous exe behind; this is the first moment it is
-	// no longer running.
-	UpdateBuilder::RemoveStaleInstall();
-
-	CrashReporter::Install();
-
-#ifdef _DEBUG
-	const char* buildType = "Debug";
-#else
-	const char* buildType = "Release";
-#endif
-
-	CrashReporter::SetAppInfo(COMET_VERSION, buildType, COMET_BUILD_CONFIG);
-
 	CURLcode curlResult = curl_global_init(CURL_GLOBAL_DEFAULT);
 	if (curlResult != CURLE_OK)
 	{
 		std::cerr << "Failed to initialize libcurl: "
 			<< curl_easy_strerror(curlResult) << std::endl;
 
-		CometLog::Uninstall();
 		return 1;
 	}
 
@@ -102,15 +80,16 @@ int main(int argc, char** argv)
 		versionSuffix = "-Beta";
 	}
 
-	MainWindow mainWindow((std::string("Comet Systematics MOD v")+cometVersion+versionSuffix).c_str());
-
-	if (!startupMIDI.empty())
-		mainWindow.LoadMIDIFile(startupMIDI, std::string());
-
+	MainWindow mainWindow((std::string("Comet v")+cometVersion+versionSuffix).c_str());
+	if (!mainWindow.IsGLReady())
+	{
+		curl_global_cleanup();
+		return 1;
+	}
+	mainWindow.SetLaunchOptions(WindowLaunchOptions{ .midi = launchFile });
 	mainWindow.Run();
 
 	curl_global_cleanup();
-	CometLog::Uninstall();
 
 	return 0;
 }

@@ -2,35 +2,33 @@
 
 #include "imgui.h"
 #include "App/WindowSystem.h"
-
+#include "App/Localization/Localization.h"
 #include <string>
 
-// A dialog is "content + the native window it lives in". There is no registry: whoever owns the
-// dialog (MainWindow) holds it as a plain member and calls Attach() once.
+// A dialog is now "content + a recipe for the native window it lives in".
+// No registry: whoever owns the dialog (MainWindow) holds it as a plain member.
 class Dialog
 {
 public:
-	Dialog(const std::string& dlgId) : dlgId(dlgId) {}
+	Dialog(const std::string& dlgId, Localization* localization)
+		: dlgId(dlgId), localization(localization) {}
 	virtual ~Dialog()
 	{
 		if (window)
 		{
-			// the Window outlives us; don't let it call back into a dead Dialog
-			window->SetOnClosed(nullptr);
-			window->SetContent(nullptr);
+			window->SetOnClosed(nullptr); // the Window outlives us; don't let it call back into a dead Dialog
 			window->Close();
-			window = nullptr;
 		}
 	}
 
-	virtual const char* GetTitle() = 0;
+	virtual const char* GetTitleTranslationKey() = 0;
 	virtual void DrawContent() = 0;
-	virtual ImVec2 GetInitialSize() { return ImVec2(0, 0); } // (0,0) = fit to content
+	virtual ImVec2 GetInitialSize() { return ImVec2(0, 0); } // (0,0) = fit to content (old AlwaysAutoResize)
 	virtual bool IsModal() { return true; }
 	virtual void OnOpen() {}
 	virtual void OnRegister() {}
 
-	// called once by the owner after construction
+	// called once by the owner after construction (replaces DialogManager::RegisterDialog)
 	void Attach(WindowSystem* ws, Window* parent)
 	{
 		system = ws;
@@ -40,29 +38,18 @@ public:
 
 	void Open()
 	{
-		const char* title = GetTitle();
-		const std::string windowTitle = title ? title : dlgId;
-
-		if (window && !window->ShouldClose())
+		std::string translatedTitle = TRANSLATE(GetTitleTranslationKey());
+		
+		if (window)
 		{
-			window->SetTitle(windowTitle);
+			window->SetTitle(translatedTitle);
 			window->Focus();
 			return;
 		}
 
-		if (window)
-		{
-			// The old window is closing but has not been reaped yet. Let it finish without
-			// calling back into us, then open a fresh one for the new content.
-			window->SetOnClosed(nullptr);
-			window->SetContent(nullptr);
-			window = nullptr;
-		}
-		if (!system) return;
-
 		const ImVec2 size = GetInitialSize();
 		WindowState s;
-		s.title = windowTitle;
+		s.title = translatedTitle;
 		s.modal = IsModal();
 		s.fitToContent = size.x <= 0.f || size.y <= 0.f;
 		s.resizable = !s.fitToContent;
@@ -91,4 +78,5 @@ protected:
 	Window* ownerWindow = nullptr;
 	Window* window = nullptr;
 	const std::string dlgId;
+	Localization* localization = nullptr;
 };

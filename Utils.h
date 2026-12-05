@@ -12,8 +12,15 @@
 #include <type_traits>
 #include <chrono>
 #include <filesystem>
-#include <glm/glm.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <yaml-cpp/yaml.h>
+
+#include <cmath>
+#if defined(__SSE4_1__) || defined(__AVX__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_AMD64)))
+#include <smmintrin.h>
+#define COMET_HAS_ROUNDSD 1
+#endif
 
 struct ImVec4;
 
@@ -97,37 +104,12 @@ namespace Utils
 
 		return result;
 	}
-	// Strips everything that isn't a digit, then trims leading zeros. Empty / all-zero input
-	// collapses to "1", which callers use as the "multiplier disabled" sentinel.
-	std::string NormalizeDecimalDigits(const std::string& text);
-    // A decimal string of exactly `digits` digits with no leading zero, used for multipliers that
-    // should read like a real note count instead of a round 1 followed by zeros.
-    std::string RandomDecimalDigits(size_t digits);
-	// Multiplies a decimal digit string by a 64-bit factor and adds a 64-bit addend, exactly.
-	// `factor` is expected to be a note count (< 2^31) so `digit * factor` can't overflow.
-	std::string BigMulAddU64(const std::string& decimalDigits, uint64_t factor, uint64_t addend);
-	// Divides a decimal digit string by a 64-bit divisor, returning the floored quotient as a digit
-	// string. `remainder` (optional) receives the remainder so callers can round as they like.
-	std::string BigDivU64(const std::string& decimalDigits, uint64_t divisor, uint64_t* remainder = nullptr);
-	// Subtracts a 64-bit value from a decimal digit string, returning "0" if it isn't larger.
-	std::string BigSubU64(const std::string& decimalDigits, uint64_t value);
-	// Same grouping as the integer FormatWithCommas above, but for arbitrarily long digit strings.
-	std::string FormatWithCommas(const std::string& decimalDigits);
-	// Human readable form ("2.2 trillion"); falls back to scientific notation past vigintillion.
-	std::string AbbreviateBigNumber(const std::string& decimalDigits);
 	void AddFilePickerField(const char* label, std::filesystem::path& path, const char* extension, bool saving = false);
 	
 	YAML::Node Vec3ToNode(glm::vec3 vector);
 	glm::vec3 NodeToVec3(const YAML::Node& node);
 	YAML::Node Vec4ToNode(glm::vec4 vector);
 	glm::vec4 NodeToVec4(const YAML::Node& node);
-
-	// Round half to even. Valid for |v| < 2^51, which covers every tick/gate value.
-	inline double RoundEven(double v)
-	{
-		constexpr double M = 6755399441055744.0; // 1.5 * 2^52
-		return (v + M) - M;
-	}
 
 	std::shared_ptr<std::istream> TryGetStream(std::filesystem::path path);
 
@@ -164,5 +146,69 @@ namespace Utils
 			(void)dialogType;
 #endif
 		}
+	}
+
+	class ProfileBlock
+	{
+		using Clock = std::chrono::steady_clock;
+
+		struct ProfileStats
+		{
+			size_t frames = 0;
+			double totalMs = 0.0;
+		};
+
+		inline static constexpr size_t FRAMES_PER_DEBUG = 15;
+		inline static std::unordered_map<std::string, ProfileStats> sections;
+	public:
+		ProfileBlock(const char* sectionName)
+			: sectionName(sectionName), startTime(Clock::now())
+		{
+		}
+
+		~ProfileBlock()
+		{
+			const double diffMs = std::chrono::duration<double, std::milli>(Clock::now() - startTime).count();
+			auto& stats = sections[sectionName];
+			stats.totalMs += diffMs;
+
+			if (++stats.frames >= FRAMES_PER_DEBUG)
+			{
+				std::cout << sectionName << ": " << stats.totalMs / FRAMES_PER_DEBUG << "ms/frame\n";
+
+				stats.frames = 0;
+				stats.totalMs = 0.0;
+			}
+		}
+	private:
+		const char* sectionName = nullptr;
+		Clock::time_point startTime;
+	};
+
+	class ProgressEstimator
+	{
+		using Clock = std::chrono::steady_clock;
+
+		Clock::time_point lastUpdate = Clock::now();
+
+		size_t lastCompleted = 0;
+		double smoothedRate = 0.0;
+	public:
+		void Reset() { lastCompleted = 0; smoothedRate = 0.0; }
+		void Update(size_t completed);
+		double GetETA(size_t completed, size_t total) const;
+	};
+
+	// Round half to even. One instruction on x64; independent of the FP rounding mode there.
+	inline double RoundEven(double v)
+	{
+#if defined(COMET_HAS_ROUNDSD)
+		const __m128d x = _mm_set_sd(v);
+		return _mm_cvtsd_f64(_mm_round_sd(x, x, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC));
+#else
+		// Portable fallback: valid for |v| < 2^51, assumes default FP mode and no fast-math.
+		constexpr double M = 6755399441055744.0; // 1.5 * 2^52
+		return (v + M) - M;
+#endif
 	}
 }

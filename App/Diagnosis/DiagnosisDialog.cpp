@@ -5,32 +5,40 @@
 #include <nfd.h>
 #include <filesystem>
 
+#include "App/MIDIApp.h"
+#include "App/Localization/Localization.h"
+
+DiagnosisDialog::DiagnosisDialog(MIDIApp* app)
+	: Dialog("diagnosis", app->GetLocalization()), app(app)
+{
+	diagnosisInfoPanel = new DiagnosisPanel(app);
+}
+
 void DiagnosisDialog::DrawContent()
 {
-	Localization* localization = app->GetLocalization();
-
-	if (isDiagnosing)
+	ImGui::BeginChild("##diagnosisContent", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY);
+	if (isDiagnosing && diagnoses)
 	{
+		diagnosisInfoPanel->Update();
 		diagnosisInfoPanel->Draw();
 		ImGui::Separator();
 		if (diagnoses && diagnoses->IsRunning())
 		{
-			if (ImGui::Button(localization->Get("dialog.diagnose.stop", "Stop").c_str()))
+			if (ImGui::Button(TRANSLATE("menu.play.stop").c_str()))
 			{
-				SetRunning(false);
 				diagnoses->Stop();
-				timer->Stop();
-				diagnosisInfoPanel->SetStatus(localization->Get("dialog.diagnose.status.stopped", "Diagnosis stopped."));
+				diagnosisInfoPanel->SetStatus(
+					TRANSLATE("dialog.diagnose.status.stopped"));
 			}
 		}
 		else
 		{
-			if (ImGui::Button(localization->Get("dialog.diagnose.another", "Diagnose another").c_str()))
+			if (ImGui::Button(TRANSLATE("dialog.diagnose.another").c_str()))
 			{
 				isDiagnosing = false;
 			}
 			ImGui::SameLine();
-			if (ImGui::Button(localization->Get("dialog.diagnose.copy", "Copy to clipboard").c_str()) && diagnoses)
+			if (ImGui::Button(TRANSLATE("dialog.diagnose.copy").c_str()))
 			{
 				std::string toCopy = diagnoses->CreateSummaryText();
 				ImGui::SetClipboardText(toCopy.c_str());
@@ -39,69 +47,52 @@ void DiagnosisDialog::DrawContent()
 	}
 	else
 	{
-		ImGui::TextUnformatted(localization->Get("dialog.diagnose.alsorun", "Also run:").c_str());
-		ImGui::Checkbox(localization->Get("dialog.diagnose.bmdiag", "Black MIDI Diagnosis").c_str(), &t_blackMidiDiagnosis);
-		if (ImGui::Button(localization->Get("dialog.diagnose.clickhere", "Drop MIDI file or click here to start").c_str(), ImVec2(350, 500)))
+		ImGui::Text(TRANSLATE("dialog.diagnose.alsorun").c_str());
+		ImGui::Checkbox(TRANSLATE("dialog.diagnose.bmdiag").c_str(), &t_blackMidiDiagnosis);
+		if (ImGui::Button(TRANSLATE("dialog.diagnose.clickhere").c_str(), ImVec2(350, 500)))
 		{
 			std::string path;
 			Utils::ChooseFile(path);
 			if (!path.empty())
-				Start(path.c_str());
+				Start(path);
 		}
 
 		if (ImGui::BeginDragDropTarget())
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("DIAGNOSE_MIDI"))
 			{
-				const char* dropped = (const char*)payload->Data;
-				Start(dropped);
+				const char* dropped = static_cast<const char*>(payload->Data);
+				Start(std::string(dropped, strnlen(dropped, (size_t)payload->DataSize)));
 			}
 
 			ImGui::EndDragDropTarget();
 		}
 	}
-
+	ImGui::EndChild();
 	ImGui::Separator();
-	if (ImGui::Button(localization->Get("dialog.close", "Close").c_str()))
+	if (ImGui::Button(TRANSLATE("dialog.close").c_str()))
 	{
 		Stop();
 		Close();
 	}
 }
 
-void DiagnosisDialog::Start(const char* path)
+void DiagnosisDialog::Start(const std::string& path)
 {
-	if (diagnoses)
-	{
-		diagnoses->Stop();
-	}
-
-	if (worker.joinable()) worker.join();
+	Stop();
 
 	auto filePath = std::filesystem::path(path);
 
-	{
-		auto diagnosesPtr = this->diagnoses.get();
-		if (diagnosesPtr)
-		{
-			diagnosesPtr->Stop();
-		}
-	}
-
-	SetRunning(true);
-	std::vector<std::unique_ptr<ADiagnosis>> diagnoses{};
-	diagnoses.push_back(std::make_unique<BasicDiagnosis>(app, path));
+	std::vector<std::unique_ptr<ADiagnosis>> list;
+	list.push_back(std::make_unique<BasicDiagnosis>(app, path.c_str()));
 	if (t_blackMidiDiagnosis)
-	{
-		diagnoses.push_back(std::make_unique<BlackMIDIDiagnosis>(app, path));
-	}
-	this->diagnoses = std::make_shared<Diagnoses>(std::move(diagnoses));
-	this->diagnosisInfoPanel->SetTitle(filePath.filename().string());
-	this->diagnosisInfoPanel->SetDiagnoses(this->diagnoses);
+		list.push_back(std::make_unique<BlackMIDIDiagnosis>(app, path.c_str()));
 
-	timer->Start();
-	auto diag = this->diagnoses;
-	worker = std::thread([diag]() {
-		diag->RunAll();
-	});
+	diagnoses = std::make_shared<Diagnoses>(std::move(list));
+	isDiagnosing = true;
+	diagnosisInfoPanel->SetTitle(filePath.filename().string());
+	diagnosisInfoPanel->SetDiagnoses(diagnoses);
+
+	auto diag = diagnoses;
+	worker = std::thread([diag]() { diag->RunAll(); });
 }

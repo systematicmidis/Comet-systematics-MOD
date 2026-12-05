@@ -46,7 +46,7 @@ public:
 	void Present();                  // swap buffers
 
 	// the whole thing in one go (what child windows use)
-	void UpdateAndRender();
+	void UpdateAndRender(const std::function<void()>& ui);
 
 	// --- config --------------------------------------------------------------
 	void SetContent(std::function<void()> fn) { content = std::move(fn); }

@@ -1,6 +1,6 @@
 #include "MIDITimer.h"
-#include <algorithm>
 #include <chrono>
+#include <algorithm>
 
 void MIDITimer::Start(double startTime)
 {
@@ -58,17 +58,16 @@ void MIDITimer::NavigateTo(double timeSeconds)
 
 void MIDITimer::ChangeSpeed(double newSpeed)
 {
-	newSpeed = std::clamp(newSpeed, 0.25, 3.0);
+	newSpeed = std::clamp(newSpeed, 0.01, 3.0); // must stay > 0
 
-	// Re-anchor the current segment so changing speed never makes the playhead jump.
 	if (running && !paused)
 	{
 		baseTime = Elapsed();
 		startPoint = clock::now();
 		lastTime = baseTime;
 	}
-
 	speed = newSpeed;
+	speedChanged = true;
 }
 
 double MIDITimer::Elapsed() const

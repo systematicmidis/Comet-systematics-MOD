@@ -4,7 +4,6 @@
 #include <string>
 #include "imgui.h"
 #include <memory>
-#include <vector>
 
 class MIDIApp;
 
