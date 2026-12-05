@@ -138,6 +138,9 @@ void MainWindow::BuildMenuBar()
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.kofi"), [this]() {
 		Utils::OpenURL("https://ko-fi.com/ponluxime");
 		}));
+	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.discord"), []() {
+		Utils::OpenURL("https://discord.gg/3QGMZuNpTf");
+		}));
 			helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this]() {
 		if (this->updateDialog) this->updateDialog->Open();
 		}));
