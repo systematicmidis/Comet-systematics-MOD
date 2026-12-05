@@ -610,6 +610,11 @@ void MIDIApp::Update()
 	}
 }
 
+void MIDIApp::SaveSettings()
+{
+	config.SaveConfig();
+}
+
 void MIDIApp::UpdateOverlayRates()
 {
 	plainPlayedNotes = 0;

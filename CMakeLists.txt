@@ -180,6 +180,7 @@ add_executable(Comet
     App/Dialog/MessageDialog.cpp
     App/Dialog/RenderVideoDialog.cpp
     App/Dialog/SettingsDialog.cpp
+    App/Dialog/SettingsDialogModTab.cpp
     App/Dialog/UpdateDialog.cpp
     App/UI/Dialog.h
     App/UI/NavigationBar.cpp

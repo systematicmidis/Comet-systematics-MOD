@@ -73,6 +73,10 @@ public:
 	void RenderMIDIVideo(const RenderSettings& renderSettings);
 	void RegisterInput(InputState& inputState);
 
+	// Writes config.yml now. Called when the user applies settings and again on exit, so a kill
+	// rather than a clean close can't lose the changes made in the dialog.
+	void SaveSettings();
+
 	Localization* GetLocalization() { return localization.get(); }
 	void SetLanguage(const std::string& id);
 	[[nodiscard]] const bool WasLocalizationDirty()

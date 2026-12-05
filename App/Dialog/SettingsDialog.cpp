@@ -137,6 +137,16 @@ void SettingsDialog::DrawContent()
 				}
 			}
 
+			{
+				IDScope id("mod");
+				if (ImGui::BeginTabItem("MOD"))
+				{
+					DrawModTab();
+
+					ImGui::EndTabItem();
+				}
+			}
+
 			ImGui::EndTabBar();
 		}
 	}
@@ -145,6 +155,9 @@ void SettingsDialog::DrawContent()
 	ImGui::Separator();
 	if (ImGui::Button(TRANSLATE("dialog.applyclose").c_str()))
 	{
+		// Write the settings out immediately: without this the file was only written on a clean
+		// exit, so a kill or a crash lost every change made in the dialog.
+		app->SaveSettings();
 		Close();
 	}
 }
