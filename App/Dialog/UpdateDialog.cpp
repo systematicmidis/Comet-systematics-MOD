@@ -27,10 +27,9 @@ void UpdateDialog::DrawBuildSection()
 	const UpdateBuilder::Status status = builder->GetStatus();
 
 	ImGui::Spacing();
-	ImGui::TextDisabled("Rewrites the Comet you are running from the chosen branch: either compiling it "
-		"here with the Visual Studio C++ tools on this PC, or taking the newest release's prebuilt "
-		"build. A release that carries its whole folder also updates the assets next to Comet, "
-		"so a new version runs with the files it needs.");
+	ImGui::TextDisabled("Installs the chosen build from the newest release: Comet-Release.exe or "
+		"Comet-Debug.exe, plus the release's assets when it carries a whole win64 folder. "
+		"The Comet you are running is rewritten; nothing is compiled here.");
 
 	auto start = [this]()
 	{
@@ -38,7 +37,6 @@ void UpdateDialog::DrawBuildSection()
 		options.source = selectedSource;
 		options.configuration = debugBuild ? UpdateBuilder::Configuration::Debug
 			: UpdateBuilder::Configuration::Release;
-		options.downloadExe = downloadExe;
 		builder->Start(options);
 	};
 
@@ -56,17 +54,6 @@ void UpdateDialog::DrawBuildSection()
 		"slower, but it reports problems. They are installed as Comet-Release.exe and Comet-Debug.exe, "
 		"so the file name says which one it is.");
 
-	ImGui::Text("Get it");
-	ImGui::SameLine(150.0f);
-	if (ImGui::RadioButton("By building the source##updateMethod", !downloadExe))
-		downloadExe = false;
-	ImGui::SameLine();
-	if (ImGui::RadioButton("From the release's exe##updateMethod", downloadExe))
-		downloadExe = true;
-	ImGui::SetItemTooltip("Building compiles the branch on this PC, which takes several minutes and "
-		"needs Git and the Visual Studio C++ tools. Downloading fetches the prebuilt Comet-Release.exe "
-		"or Comet-Debug.exe attached to the newest GitHub release.");
-
 	ImGui::EndDisabled();
 	ImGui::Spacing();
 
@@ -82,10 +69,10 @@ void UpdateDialog::DrawBuildSection()
 	switch (status.stage)
 	{
 		case UpdateBuilder::Stage::Idle:
-			if (ImGui::Button(downloadExe ? "Download && Install" : "Build && Install", ImVec2(170, 0)))
+			if (ImGui::Button("Download && Install", ImVec2(170, 0)))
 				start();
 			ImGui::SameLine();
-			ImGui::TextDisabled(downloadExe ? "a few seconds" : "takes several minutes");
+			ImGui::TextDisabled("a few seconds");
 			break;
 
 		case UpdateBuilder::Stage::Done:
@@ -116,8 +103,7 @@ void UpdateDialog::DrawBuildSection()
 			break;
 
 		default:
-			// A stage is running: Resolving, Downloading, Extracting, Configuring, Building or
-			// Installing.
+			// A stage is running: Downloading, Extracting or Installing.
 			if (status.progress >= 0.0f)
 				ImGui::ProgressBar(status.progress, ImVec2(-1, 0));
 			else
@@ -125,7 +111,7 @@ void UpdateDialog::DrawBuildSection()
 
 			ImGui::TextWrapped("%s", status.message.c_str());
 			ImGui::TextDisabled("%s - %.0f s", UpdateBuilder::StageName(status.stage), status.elapsed);
-			ImGui::TextDisabled("You can close this window; the build keeps running.");
+			ImGui::TextDisabled("You can close this window; the install keeps running.");
 
 			if (ImGui::Button("Cancel", ImVec2(120, 0)))
 				builder->Cancel();

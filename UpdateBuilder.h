@@ -51,7 +51,6 @@ public:
 	{
 		UpdateChecker::Source source = UpdateChecker::Source::Official;
 		Configuration configuration = Configuration::Release;
-		bool downloadExe = false; // take the release's prebuilt exe instead of compiling
 	};
 
 	static std::shared_ptr<UpdateBuilder> Create();
@@ -123,7 +122,6 @@ private:
 
 	UpdateChecker::Source source = UpdateChecker::Source::Official;
 	Configuration configuration = Configuration::Release;
-	bool downloadExe = false;
 
 	// Resolved once by PrepareToolchain so Configure and Compile agree on them.
 	std::filesystem::path cmakePath;

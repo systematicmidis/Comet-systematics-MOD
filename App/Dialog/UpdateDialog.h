@@ -30,10 +30,6 @@ private:
 	bool hasResult = false;
 	std::shared_ptr<UpdateBuilder> builder;
 
-	// Which build to install and how to get it; both are chosen in the dialog.
+	// Which prebuilt build to install; it is chosen in the dialog. Nothing is compiled.
 	bool debugBuild = false;
-	// The prebuilt build is the default: compiling a release needs the Visual Studio C++
-	// tools, which most people don't have, while a release that needs new assets installs
-	// them together with the exe.
-	bool downloadExe = true;
 };

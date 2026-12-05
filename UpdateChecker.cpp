@@ -298,8 +298,8 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 	if (!listing.hasRelease)
 	{
 		result.error = std::string(info.repo) +
-			" has no releases yet, so there is no prebuilt exe to download. Choose 'Build "
-			"the source' instead.";
+			" has no releases yet, so there is no prebuilt build to download. Publish the "
+			"release first.";
 		return result;
 	}
 
@@ -308,6 +308,8 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 
 	std::string archiveUrl;
 	std::string archiveName;
+	std::string exeUrl;
+	std::string exeName;
 
 	for (const auto& asset : listing.release.value("assets", nlohmann::json::array()))
 	{
@@ -326,18 +328,11 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 				name.compare(name.size() - result.assetName.size(),
 					result.assetName.size(), result.assetName) == 0);
 
-		if (matches)
-		{
-			result.downloadName = name;
-			result.downloadUrl = url;
-			result.ok = true;
-			return result;
-		}
-
-		// A release may carry the whole win64 folder as a zip instead of the exe
-		// itself, which is how a version that needs new assets is published. The exe
-		// is then taken from that zip.
-		if (archiveUrl.empty() && name.size() > 4 &&
+		// A release that carries the whole win64 folder is used for a release build even
+		// when it also attaches the bare exe: the assets are then updated with the exe
+		// instead of keeping the old ones. A debug build always comes from its own exe,
+		// because the folder holds the release build.
+		if (!debug && archiveUrl.empty() && name.size() > 4 &&
 			name.find("win64") != std::string::npos &&
 			(name.compare(name.size() - 4, 4, ".zip") == 0 ||
 				name.compare(name.size() - 4, 4, ".ZIP") == 0))
@@ -345,13 +340,27 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 			archiveUrl = url;
 			archiveName = name;
 		}
+
+		if (matches && exeUrl.empty())
+		{
+			exeUrl = url;
+			exeName = name;
+		}
 	}
 
-	if (!archiveUrl.empty())
+	if (debug ? !exeUrl.empty() : !archiveUrl.empty())
 	{
-		result.downloadName = archiveName;
-		result.downloadUrl = archiveUrl;
-		result.archive = true;
+		result.downloadName = debug ? exeName : archiveName;
+		result.downloadUrl = debug ? exeUrl : archiveUrl;
+		result.archive = !debug;
+		result.ok = true;
+		return result;
+	}
+
+	if (!exeUrl.empty())
+	{
+		result.downloadName = exeName;
+		result.downloadUrl = exeUrl;
 		result.ok = true;
 		return result;
 	}
@@ -359,8 +368,7 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 	result.error = "The newest release (" +
 		(listing.tag.empty() ? std::string("untagged") : listing.tag) +
 		") does not carry " + result.assetName +
-		" or a win64 zip holding it. Attach it to the release, or choose 'Build "
-		"the source'.";
+		" or a win64 zip holding it. Attach it to the release.";
 	return result;
 }
 
