@@ -376,6 +376,9 @@ target_sources(Comet PRIVATE
 
 # libarchive's headers import their functions as DLL symbols unless this is set for a static build.
 target_compile_definitions(Comet PRIVATE LIBARCHIVE_STATIC)
+# This is the SYSTEMATICS MOD fork: Help > Check for Updates offers its own releases
+# by default instead of the other Comet's.
+target_compile_definitions(Comet PRIVATE COMET_MOD_BUILD)
 target_include_directories(Comet PRIVATE ${libarchive_SOURCE_DIR}/libarchive)
 
   target_include_directories(Comet PRIVATE

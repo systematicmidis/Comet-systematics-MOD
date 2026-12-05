@@ -74,13 +74,44 @@ public:
 	{
 		bool ok = false;
 		std::string tag;
+		// The name the exe is installed as (Comet-Release.exe or Comet-Debug.exe);
+		// downloadName is the asset's own name, which is a zip when the release carries
+		// the whole win64 folder.
 		std::string assetName;
+		std::string downloadName;
+		std::string exeName;
 		std::string downloadUrl;
 		std::string pageUrl;
+		bool archive = false; // the download is a zip that holds the exe
 		std::string error;
 	};
 
 	static ReleaseExe ResolveReleaseExe(Source source, bool debug);
+
+	// The newest release on the source's repository, whether or not it is newer than this
+	// build.
+	struct ReleaseInfo
+	{
+		bool hasRelease = false; // GitHub answered and the repository has a release
+		Version version{};
+		std::string tag;
+		std::string pageUrl;
+		std::string error;      // only set when the release list could not be read
+	};
+
+	// Reads every release instead of /releases/latest, because that endpoint leaves out
+	// releases marked as a pre-release (such as a big new version's first build). A 2.0.0
+	// published that way would otherwise never be offered to the 1.11.x builds.
+	static ReleaseInfo ResolveLatestRelease(Source source);
+
+	// The repository a build checks by default: this build is the MOD fork, and offering
+	// the other Comet's releases would replace the MOD with something else.
+	static constexpr Source DEFAULT_SOURCE =
+#ifdef COMET_MOD_BUILD
+		Source::SystematicsMOD;
+#else
+		Source::Official;
+#endif
 
 	static constexpr int SOURCE_COUNT = 2;
 	static const SourceInfo& GetSourceInfo(Source source);

@@ -89,6 +89,9 @@ private:
 	bool Download(const std::string& url, const std::filesystem::path& dest);
 	bool Extract(const std::filesystem::path& zip, const std::filesystem::path& dest);
 	bool InstallExe(const std::filesystem::path& newExe);
+	// Copies the assets a release's zip carries, so a version that needs new ones isn't
+	// installed with the old ones. Does nothing for a release that only carries an exe.
+	bool InstallAssets(const std::filesystem::path& targetDir);
 	void CleanWorkFiles();
 
 	void SetStage(Stage newStage, const std::string& text, float progress = -1.0f);
@@ -112,6 +115,9 @@ private:
 	std::filesystem::path buildDir;
 	std::filesystem::path builtExe;
 	std::filesystem::path downloadedExe;
+	// When the release carries the whole win64 folder (a zip), this is that folder: its
+	// exe is installed and its assets are copied next to the running Comet.
+	std::filesystem::path packageRoot;
 	std::string installedName;
 	bool installedInPlace = false;
 

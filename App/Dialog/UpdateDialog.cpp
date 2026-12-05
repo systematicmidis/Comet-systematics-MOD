@@ -28,8 +28,9 @@ void UpdateDialog::DrawBuildSection()
 
 	ImGui::Spacing();
 	ImGui::TextDisabled("Rewrites the Comet you are running from the chosen branch: either compiling it "
-		"here with the Visual Studio C++ tools on this PC, or taking the exe attached to the newest "
-		"release. Nothing else is kept.");
+		"here with the Visual Studio C++ tools on this PC, or taking the newest release's prebuilt "
+		"build. A release that carries its whole folder also updates the assets next to Comet, "
+		"so a new version runs with the files it needs.");
 
 	auto start = [this]()
 	{
