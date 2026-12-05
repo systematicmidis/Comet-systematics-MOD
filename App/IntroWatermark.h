@@ -121,7 +121,7 @@ namespace IntroWatermark
 	
 		// the comet trail that gets drawn behind the comet; expected to be soft triangles stacked on one another.
 		inline void DrawTrail(ImDrawList* dl, float hx, float hy, float logoSize, float trailLen,
-			const ImU32& cyan, const ImU32& cyanHot, float alpha)
+			const ImU32& accent, const ImU32& accentHot, float alpha)
 		{
 			struct Layer { float halfHeight, lengthFrac, alpha; };
 			static const Layer layers[] = {
@@ -135,8 +135,8 @@ namespace IntroWatermark
 			int i = 0;
 			for (const Layer& l : layers)
 			{
-				// const ImVec4 c = Mix(cyan, cyanHot, (float)i++ / 4.f);
-				const ImU32 c = Utils::BlendRGBA(cyan, cyanHot, (float)i++ / 4.f);
+				// const ImVec4 c = Mix(accent, accentHot, (float)i++ / 4.f);
+				const ImU32 c = Utils::BlendRGBA(accent, accentHot, (float)i++ / 4.f);
 				const float len = logoSize * HeadToTail + trailLen * l.lengthFrac;
 				const float hh = logoSize * l.halfHeight;
 				const ImU32 clear = Utils::BlendAlpha(c, 0.f, Utils::ABGR);
@@ -174,14 +174,14 @@ namespace IntroWatermark
 		const float flyOut = EaseInCubic(Seg(t, 3.30f, 4.00f));     // ...and leaves to the right
 		const float landPulse = std::sin(Seg(t, 1.40f, 2.40f) * PI);
 
-		// ---- palette: surface + text follow the app theme, accents are Comet's cyan/white ----
+		// ---- palette: surface + text follow the app theme, accents are the SYSTEMATICS red/white ----
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const ImU32 surface = CardBGCol; // theme headerBg
 		const ImU32 themeText = CardTextCol;
 
-		// cyan sampled from the app logo; darker on light themes so it stays readable
-		const ImU32 cyan = Utils::PackRGBA(0.40f, 0.94f, 0.88f, 1.f, Utils::ABGR);
-		const ImU32 cyanHot = Utils::BlendRGBA(cyan, IM_COL32_WHITE, 0.70f);
+		// the themes' bright SYSTEMATICS red, so the band matches the app icon
+		const ImU32 accent = Utils::PackRGBA(0.90f, 0.24f, 0.24f, 1.f, Utils::ABGR);
+		const ImU32 accentHot = Utils::BlendRGBA(accent, IM_COL32_WHITE, 0.70f);
 		const ImU32 nameCol = CardTextCol;
 
 		const float labelSize = 19.f * s;
@@ -230,24 +230,24 @@ namespace IntroWatermark
 		// dl->AddRectFilled(p0, p1, Col(surface, lightTheme ? 0.42f : 0.50f));
 		dl->AddRectFilled(p0, p1, Utils::BlendAlpha(surface, 0.50f, Utils::ABGR));
 
-		// soft cyan glow hugging the top and bottom edges
+		// soft red glow hugging the top and bottom edges
 		{
 			const float glowH = std::min(bandH * 0.5f, 34.f * s);
-			ImU32 glow = Utils::BlendAlpha(cyan, 0.13f * bandE, Utils::ABGR);
-			ImU32 clear = Utils::BlendAlpha(cyan, 0.f, Utils::ABGR);
+			ImU32 glow = Utils::BlendAlpha(accent, 0.13f * bandE, Utils::ABGR);
+			ImU32 clear = Utils::BlendAlpha(accent, 0.f, Utils::ABGR);
 			dl->AddRectFilledMultiColor(ImVec2(0.f, y0), ImVec2(W, y0 + glowH), glow, glow, clear, clear);
 			dl->AddRectFilledMultiColor(ImVec2(0.f, y1 - glowH), ImVec2(W, y1), clear, clear, glow, glow);
 		}
 
-		// hairlines on the top and bottom edges, growing out from the center (cyan -> white hot core)
+		// hairlines on the top and bottom edges, growing out from the center (red -> white hot core)
 		{
 			const float thick = std::max(1.f, 1.5f * s);
 			const float lw = W * lineE;
 			if (lw > 1.f)
 			{
 				const float lx0 = W * 0.5f - lw * 0.5f, lxm = W * 0.5f, lx1 = lx0 + lw;
-				const ImU32 edge = Utils::BlendAlpha(cyan, 0.f, Utils::ABGR);
-				const ImU32 peak = Utils::BlendAlpha(cyanHot, 0.95f, Utils::ABGR);
+				const ImU32 edge = Utils::BlendAlpha(accent, 0.f, Utils::ABGR);
+				const ImU32 peak = Utils::BlendAlpha(accentHot, 0.95f, Utils::ABGR);
 				const float ys[2] = { y0, y1 - thick };
 				for (float ly : ys)
 				{
@@ -263,14 +263,14 @@ namespace IntroWatermark
 			const float trailE = std::max(1.f - flyIn, flyOut);
 			const float trailAlpha = Clamp01(trailE * 3.f) * logoAlpha;
 			if (trailAlpha > 0.f)
-				DrawTrail(dl, head.x, head.y, logoSize, 700.f * s * trailE, cyan, cyanHot, trailAlpha);
+				DrawTrail(dl, head.x, head.y, logoSize, 700.f * s * trailE, accent, accentHot, trailAlpha);
 		}
 
 		// text: the comet pulls the reveal edge along, so the name appears right behind it
 		{
 			const float revealRight = cometX - logoSize * 0.2f;
 			const float blockTop = cy - blockH * 0.5f;
-			DrawRevealedText(dl, font, labelSize, ImVec2(textX, blockTop), revealRight, watermarkLabel, cyan, textAlpha);
+			DrawRevealedText(dl, font, labelSize, ImVec2(textX, blockTop), revealRight, watermarkLabel, accent, textAlpha);
 			DrawRevealedText(dl, font, nameSize, ImVec2(textX, blockTop + labelSz.y + lineGap), revealRight, name, nameCol, textAlpha);
 		}
 
@@ -278,7 +278,7 @@ namespace IntroWatermark
 		if (hasLogo && logoAlpha > 0.f)
 		{
 			const float haloA = 0.20f * (1.f + 2.f * landPulse) * logoAlpha;
-			DrawGlow(dl, head, logoSize * 0.72f, cyanHot, haloA);
+			DrawGlow(dl, head, logoSize * 0.72f, accentHot, haloA);
 
 			const float hs = logoSize * 0.5f;
 			auto corner = [&](float x, float y) { return ImVec2(cometX + x * rc - y * rs, cy + x * rs + y * rc); };

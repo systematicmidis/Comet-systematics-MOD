@@ -419,6 +419,11 @@ endif()
 
 if (WIN32)
     target_sources(Comet PRIVATE Comet.rc)
+    # The resource script embeds the icon and the soundfont, but RC doesn't declare them as
+    # dependencies. Without this the exe keeps its old icon until the .rc is recompiled for
+    # another reason.
+    set_source_files_properties(Comet.rc PROPERTIES OBJECT_DEPENDS
+        "${CMAKE_SOURCE_DIR}/assets/icons/icon32.ico;${CMAKE_SOURCE_DIR}/assets/soundfonts/GeneralUser-GS.sf2")
 endif()
 
 add_custom_command(
