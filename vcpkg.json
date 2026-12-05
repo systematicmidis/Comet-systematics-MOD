@@ -1,6 +1,6 @@
 {
     "name": "comet",
-    "version-string": "1.10.0",
+    "version-string": "2.0.0",
     "dependencies": [
         "curl",
         "libarchive",

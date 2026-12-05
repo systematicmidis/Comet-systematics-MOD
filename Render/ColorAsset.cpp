@@ -172,15 +172,18 @@ void ColorAsset::LoadColors(std::shared_ptr<std::istream> paletteFile, bool loop
 
 ImVec4 ColorAsset::CreateRandomColor()
 {
+	// SYSTEMATICS MOD: random colors stay in the theme's red family instead of picking a
+	// fully random hue, so notes and the keys they press match the red accent instead of
+	// showing up green or yellow. Tracks still get distinct shades.
 	ImColor col;
 	switch (rndSampling)
 	{
 	case UMP:
-		col = ImColor::HSV(random(mt), 1.0f, 0.7f + random(mt) * 0.3f);
+		col = ImColor::HSV(random(mt) * 0.01f, 0.70f + random(mt) * 0.25f, 0.65f + random(mt) * 0.35f);
 		break;
 	case PFA:
 	{
-		col = ImColor::HSV(random(mt), random(mt) * 0.4f + 0.6f, random(mt) * 0.2f + 0.8f);
+		col = ImColor::HSV(random(mt) * 0.01f, 0.70f + random(mt) * 0.25f, 0.62f + random(mt) * 0.36f);
 		break;
 	}
 	}
