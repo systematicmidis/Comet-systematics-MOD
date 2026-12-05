@@ -40,6 +40,7 @@
   "dialog.no": "否",
 
   "dialog.loading.title": "加载中...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "渲染视频",
   "dialog.render.input": "输入",

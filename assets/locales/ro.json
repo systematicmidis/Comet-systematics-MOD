@@ -40,6 +40,7 @@
   "dialog.no": "Nu",
 
   "dialog.loading.title": "Se încarcă...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "Randare video",
   "dialog.render.input": "Intrare",

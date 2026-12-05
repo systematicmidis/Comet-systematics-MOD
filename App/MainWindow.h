@@ -3,9 +3,14 @@
 #include "UI/MenuBuilder.h"
 #include "WindowSystem.h"
 #include "UI/NavigationBar.h"
+#include "IO/ArchiveLoader.h"
+#include "App/VideoRender/RenderSettings.h"
 
+#include <atomic>
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 class MIDIApp;
 class UpdateChecker;
@@ -17,11 +22,22 @@ class SettingsDialog;
 class MessageDialog;
 class UpdateDialog;
 class ArchiveEntryDialog;
+class LoadReportDialog;
 struct GLFWwindow;
 
 struct WindowLaunchOptions
 {
 	std::string midi = "";
+
+	// --render: each input is rendered in turn, to renderOutput (a video file, or a
+	// folder when more than one input is given). --headless hides the window and the
+	// process exits when the queue is done, so a batch can run unattended.
+	std::vector<std::string> renderInputs{};
+	std::string renderOutput = "";
+	bool headless = false;
+	int renderFPS = 0;
+	int renderWidth = 0;
+	int renderHeight = 0;
 };
 
 struct InputState
@@ -60,6 +76,9 @@ public:
 	void OpenMIDIDialog();
 	void LoadMIDIFile(const std::string& path);
 	void LoadMIDIFile(const std::string& path, const std::string& archiveEntry);
+	// Reloads the file that is loaded (File > Reload); the same happens by itself when
+	// that file changes on disk.
+	void ReloadMIDIFile();
 
 	bool IsGLReady() const { return isGLReady; }
 	int GetGLMajor() const { return windowSystem.GetGLMajor(); }
@@ -67,6 +86,30 @@ public:
 	bool HasGLVersion(int major, int minor) const { return windowSystem.HasGLVersion(major, minor); }
 
 private:
+	// An archive's MIDI list is read on a worker thread, so a big archive no longer
+	// freezes the window while it is being opened.
+	struct LoadScan
+	{
+		std::vector<ArchiveLoader::EntryInfo> entries;
+		std::string error;
+		std::atomic<bool> done{ false };
+	};
+
+	struct RenderJob
+	{
+		std::string input;
+		std::string entry;
+		std::string output;
+	};
+
+	void StartLoad(const std::string& path, const std::string& entry);
+	void StartEntryScan(const std::string& path);
+	void PollEntryScan();
+	void CheckForFileChanges();
+	void PrepareBatchRender();
+	void StartNextBatchJob();
+	void UpdateBatchRender();
+
 	void InitializeAppResources(); // after GL is up
 	void BuildMenuBar();
 	void InitializeDialogs();
@@ -91,6 +134,23 @@ private:
 	std::string titleInfo = "No MIDI Loaded";
 	bool isGLReady = false;
 
+	// loading/hot reload state
+	std::shared_ptr<LoadScan> loadScan;
+	std::string loadScanPath;
+	std::string queuedLoadPath;
+	std::string lastLoadPath;
+	std::string lastLoadEntry;
+	std::filesystem::file_time_type lastLoadWriteTime{};
+	bool hasLastLoadWriteTime = false;
+	double nextLoadFileCheck = 0.0;
+
+	// batch render state (--render)
+	bool isBatchRunning = false;
+	bool batchWaitingForLoad = false;
+	size_t batchJobIndex = 0;
+	std::vector<RenderJob> batchJobs{};
+	RenderSettings batchRenderSettings{};
+
 	// dialogs: plain members, no registry / dynamic_cast lookup
 	std::unique_ptr<DiagnosisDialog> diagnosisDialog;
 	std::unique_ptr<LoadingDialog> loadingDialog;
@@ -99,4 +159,5 @@ private:
 	std::unique_ptr<MessageDialog> messageDialog;
 	std::unique_ptr<UpdateDialog> updateDialog;
 	std::unique_ptr<ArchiveEntryDialog> archiveEntryDialog;
+	std::unique_ptr<LoadReportDialog> loadReportDialog;
 };

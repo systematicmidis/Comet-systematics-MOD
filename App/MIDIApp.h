@@ -98,6 +98,28 @@ public:
 	NavigationBar* GetNavigationBar() { return navigationBar.get(); }
 	std::string GetLastLoadedMIDIName() const { return pendingTitle; }
 
+	// What the last load found, for File > Load report. The numbers are measured once
+	// the sequence is ready, so they are exactly the ones the renderer plays.
+	struct LoadReport
+	{
+		bool valid = false;
+		std::string path;
+		std::string entry;
+		long long fileBytes = 0;
+		long long parseMilliseconds = 0;
+		long long notes = 0;
+		int tracks = 0;
+		size_t noteTracks = 0;
+		size_t keysUsed = 0;
+		double lengthSeconds = 0.0;
+		int resolution = 0;
+		size_t tempos = 0;
+		size_t timeSignatures = 0;
+		bool timeBased = false;
+	};
+
+	const LoadReport& GetLastLoadReport() const { return lastLoadReport; }
+
 	// How much of each counter metric came from tracks the multiplier leaves alone. Measured
 	// once per frame so the counter and the Graph overlay show exactly the same numbers.
 	uint64_t GetPlainPlayedNotes() const { return plainPlayedNotes; }
@@ -172,6 +194,20 @@ private:
 	uint64_t plainNotesPerSecond = 0;
 	uint64_t plainPolyphonyNotes = 0;
 	std::atomic_bool loading = false;
+
+	// A load asked for while the previous one is still stopping (right after Cancel)
+	// starts once it has stopped, instead of being silently dropped.
+	struct PendingLoad
+	{
+		bool waiting = false;
+		std::string path;
+		std::string entry;
+	};
+	PendingLoad pendingLoad;
+	void StartPendingLoad();
+
+	LoadReport lastLoadReport;
+	LoadReport pendingLoadReport;
 
 #pragma region Stats
 	double fps = 0.0;

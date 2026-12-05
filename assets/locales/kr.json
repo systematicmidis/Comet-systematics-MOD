@@ -40,6 +40,7 @@
   "dialog.no": "아니요",
 
   "dialog.loading.title": "로딩 중...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "동영상 렌더링",
   "dialog.render.input": "입력",

@@ -7,6 +7,9 @@
 #include "Dialog/MessageDialog.h"
 #include "Dialog/UpdateDialog.h"
 #include "Dialog/ArchiveEntryDialog.h"
+#include "Dialog/LoadReportDialog.h"
+#include "Utils.h"
+#include <filesystem>
 #include "IO/ArchiveLoader.h"
 #include "imgui.h"
 #include "Render/Renderer/PrimitiveShaders.h"
@@ -50,6 +53,12 @@ MainWindow::MainWindow(const char* title)
 		return;
 	}
 	mainWindow->SetOnResize([this](int w, int h) { midiApp->OnResize(w, h); });
+	mainWindow->SetOnDrop([this](const std::vector<std::string>& files) {
+		// Dropping a song on the window opens it, exactly like File > Open. A drop while a
+		// video is rendering is ignored so it can't replace the song being rendered.
+		if (files.empty() || !midiApp || midiApp->IsRendering()) return;
+		LoadMIDIFile(files.front());
+		});
 
 	// these need a current ImGui context, which now exists
 	CometDefaultThemes::InitializeDefaultThemes();
@@ -72,6 +81,7 @@ MainWindow::~MainWindow()
 	if (mainWindow)
 	{
 		mainWindow->SetOnResize(nullptr);
+		mainWindow->SetOnDrop(nullptr);
 		mainWindow->MakeCurrent(); // midiApp's GL objects are freed right after this body
 	}
 }
@@ -85,10 +95,12 @@ void MainWindow::InitializeDialogs()
 	messageDialog = std::make_unique<MessageDialog>(midiApp->GetLocalization());
 	updateDialog = std::make_unique<UpdateDialog>(updateChecker.get(), midiApp->GetLocalization());
 	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this, midiApp->GetLocalization());
+	loadReportDialog = std::make_unique<LoadReportDialog>(midiApp.get());
 
 	for (Dialog* d : std::initializer_list<Dialog*>{
 		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
-		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get() })
+		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get(),
+		loadReportDialog.get() })
 	{
 		d->Attach(&windowSystem, mainWindow);
 	}
@@ -112,31 +124,254 @@ void MainWindow::LoadMIDIFile(const std::string& path, const std::string& archiv
 {
 	if (path.empty() || !midiApp) return;
 
-	// Resolve the song's entry before the loading dialog, so a container with several named
-	// songs asks which one instead of loading whichever happened to be largest. A single-song
-	// archive has no picker, but its entry still names the song better than the archive does.
-	std::string entry = archiveEntry;
-	if (entry.empty())
+	// The song's entry has to be known before loading starts. A container with several named
+	// songs asks which one, instead of loading whichever happened to be largest.
+	if (!archiveEntry.empty())
 	{
-		std::string archiveError;
-		auto entries = ArchiveLoader::ListMidiEntries(path, &archiveError);
-		if (entries.size() > 1)
+		StartLoad(path, archiveEntry);
+		return;
+	}
+
+	if (loadScan)
+	{
+		// The previous archive is still being listed. Reading another archive at the same
+		// time would make both slower, so this request runs when that one is done.
+		queuedLoadPath = path;
+		return;
+	}
+
+	if (!ArchiveLoader::IsArchive(path))
+	{
+		StartLoad(path, std::string());
+		return;
+	}
+
+	StartEntryScan(path);
+}
+
+void MainWindow::StartLoad(const std::string& path, const std::string& entry)
+{
+	this->midiApp->LoadMIDI(path.c_str(), entry);
+
+	// A file edited elsewhere is loaded again when it changes, so the next save doesn't need
+	// Comet to be restarted.
+	lastLoadPath = path;
+	lastLoadEntry = entry;
+
+	std::error_code ec;
+	const auto writeTime = std::filesystem::last_write_time(std::filesystem::u8path(path), ec);
+	hasLastLoadWriteTime = !ec;
+	lastLoadWriteTime = writeTime;
+
+	// A batch render doesn't want its dialog to pop up for every file.
+	if (loadingDialog && !isBatchRunning)
+		loadingDialog->Open();
+}
+
+void MainWindow::StartEntryScan(const std::string& path)
+{
+	auto scan = std::make_shared<LoadScan>();
+	loadScan = scan;
+	loadScanPath = path;
+
+	// Listing a big archive can take seconds, and it used to freeze the window while it ran.
+	// The worker fills the list while the UI keeps drawing, and PollEntryScan continues.
+	std::thread([scan, path]() {
+		scan->entries = ArchiveLoader::ListMidiEntries(path, &scan->error);
+		scan->done.store(true);
+	}).detach();
+
+	SetTitleInfo("Scanning " + std::filesystem::path(path).filename().string() + "...");
+}
+
+void MainWindow::PollEntryScan()
+{
+	if (!loadScan || !loadScan->done.load())
+		return;
+
+	auto scan = loadScan;
+	loadScan = nullptr;
+
+	const std::string path = loadScanPath;
+	loadScanPath.clear();
+
+	if (!scan->error.empty() && scan->entries.empty())
+		std::cerr << "Could not list the MIDIs in the archive: " << scan->error << std::endl;
+
+	if (scan->entries.size() > 1 && archiveEntryDialog)
+	{
+		SetTitleInfo(midiApp->GetLastLoadedMIDIName());
+		archiveEntryDialog->Open(path, std::move(scan->entries));
+	}
+	else if (scan->entries.size() == 1)
+	{
+		StartLoad(path, scan->entries.front().name);
+	}
+	else
+	{
+		StartLoad(path, std::string());
+	}
+
+	// A load asked for while this list was being read runs now, with its own scan.
+	if (!queuedLoadPath.empty())
+	{
+		const std::string queued = std::move(queuedLoadPath);
+		queuedLoadPath.clear();
+		LoadMIDIFile(queued);
+	}
+}
+
+void MainWindow::ReloadMIDIFile()
+{
+	// Reloading while a load or a render is already running would fight that work.
+	if (lastLoadPath.empty() || midiApp->IsLoading() || midiApp->IsRendering())
+		return;
+
+	std::cout << "Reloading " << lastLoadPath << std::endl;
+	LoadMIDIFile(lastLoadPath, lastLoadEntry);
+}
+
+void MainWindow::CheckForFileChanges()
+{
+	// Hot reload: a file saved from an editor is loaded again, so the window keeps showing
+	// what the file says without Comet being restarted.
+	if (!hasLastLoadWriteTime || lastLoadPath.empty()) return;
+	if (isBatchRunning || loadScan) return;
+	if (midiApp->IsLoading() || midiApp->IsRendering()) return;
+
+	const double now = Utils::GetCurrTime<std::chrono::milliseconds>() / 1000.0;
+	if (now < nextLoadFileCheck) return;
+	nextLoadFileCheck = now + 0.5;
+
+	std::error_code ec;
+	const auto writeTime = std::filesystem::last_write_time(std::filesystem::u8path(lastLoadPath), ec);
+	if (ec)
+	{
+		hasLastLoadWriteTime = false;
+		return;
+	}
+
+	if (writeTime == lastLoadWriteTime)
+		return;
+
+	std::cout << "The loaded file changed on disk; reloading it." << std::endl;
+	LoadMIDIFile(lastLoadPath, lastLoadEntry);
+}
+
+void MainWindow::PrepareBatchRender()
+{
+	batchRenderSettings = RenderSettings{};
+	if (options.renderWidth > 0) batchRenderSettings.width = options.renderWidth;
+	if (options.renderHeight > 0) batchRenderSettings.height = options.renderHeight;
+	if (options.renderFPS > 0) batchRenderSettings.fps = options.renderFPS;
+
+	const bool singleFile = options.renderInputs.size() == 1 &&
+		std::filesystem::path(options.renderOutput).has_extension();
+	const std::filesystem::path output(options.renderOutput);
+
+	if (!singleFile)
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(output, ec);
+		if (ec)
 		{
-			if (archiveEntryDialog)
-			{
-				archiveEntryDialog->Open(path, entries);
-				return;
-			}
-		}
-		else if (entries.size() == 1)
-		{
-			entry = entries.front().name;
+			std::cerr << "Could not create the output folder " << output.string() << " ("
+				<< ec.message() << ")." << std::endl;
+			mainWindow->Close();
+			return;
 		}
 	}
 
-	this->midiApp->LoadMIDI(path.c_str(), entry);
-	if (loadingDialog)
-		loadingDialog->Open();
+	for (const std::string& input : options.renderInputs)
+	{
+		RenderJob job;
+		job.input = input;
+		job.output = singleFile
+			? output.string()
+			: (output / (std::filesystem::path(input).stem().string() + ".mp4")).string();
+		batchJobs.push_back(std::move(job));
+	}
+
+	if (batchJobs.empty())
+	{
+		mainWindow->Close();
+		return;
+	}
+
+	// The window only gives the renderer a GL context; hiding it lets a batch run without
+	// taking over the desktop.
+	if (options.headless)
+		glfwHideWindow(mainWindow->Handle());
+
+	isBatchRunning = true;
+	batchJobIndex = 0;
+
+	std::cout << "Rendering " << batchJobs.size() << " MIDI file(s)." << std::endl;
+	StartNextBatchJob();
+}
+
+void MainWindow::StartNextBatchJob()
+{
+	if (batchJobIndex >= batchJobs.size())
+	{
+		std::cout << "Rendered " << batchJobs.size() << " MIDI file(s)." << std::endl;
+		isBatchRunning = false;
+		mainWindow->Close();
+		return;
+	}
+
+	const RenderJob& job = batchJobs[batchJobIndex];
+	std::cout << "[" << (batchJobIndex + 1) << "/" << batchJobs.size() << "] " << job.input << std::endl;
+
+	batchWaitingForLoad = true;
+	StartLoad(job.input, job.entry);
+}
+
+void MainWindow::UpdateBatchRender()
+{
+	if (!isBatchRunning) return;
+
+	if (batchWaitingForLoad)
+	{
+		if (midiApp->IsLoading() || loadScan) return;
+
+		// A load that just finished is applied here, so this check sees its sequence
+		// instead of waiting for the next frame.
+		midiApp->UpdatePendingSequence();
+
+		if (!midiApp->hasSequence)
+		{
+			std::cerr << "Skipping " << batchJobs[batchJobIndex].input
+				<< ": it could not be loaded." << std::endl;
+			batchWaitingForLoad = false;
+			batchJobIndex++;
+			StartNextBatchJob();
+			return;
+		}
+
+		batchWaitingForLoad = false;
+
+		RenderSettings settings = batchRenderSettings;
+		settings.outputPath = batchJobs[batchJobIndex].output;
+
+		const std::string extension = std::filesystem::path(settings.outputPath).extension().string();
+		if (Utils::EqualsIgnoreCase(extension, ".mov"))
+			settings.outputFormat = RenderOutputFormat::MOV;
+		else if (Utils::EqualsIgnoreCase(extension, ".avi"))
+			settings.outputFormat = RenderOutputFormat::AVI;
+		else
+			settings.outputFormat = RenderOutputFormat::MP4;
+
+		std::cout << "Rendering to " << settings.outputPath << std::endl;
+		midiApp->RenderMIDIVideo(settings);
+		return;
+	}
+
+	if (midiApp->IsRendering()) return;
+
+	// The render finished; the next file starts on the next frame.
+	batchJobIndex++;
+	StartNextBatchJob();
 }
 
 void MainWindow::BuildMenuBar()
@@ -148,6 +383,12 @@ void MainWindow::BuildMenuBar()
 	SubMenu& fileMenu = menuBuilder.CreateMenu(TRANSLATE("menu.file"));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.open"), [this]() {
 		this->OpenMIDIDialog();
+		}));
+	fileMenu.AddItem(new MenuButton("Reload", [this]() {
+		this->ReloadMIDIFile();
+		}));
+	fileMenu.AddItem(new MenuButton("Load report", [this]() {
+		if (this->loadReportDialog) this->loadReportDialog->Open();
 		}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.render"), [this]() {
 		this->renderVideoDialog->Open();
@@ -235,7 +476,11 @@ void MainWindow::SetTitleInfo(std::string midiName)
 void MainWindow::Run()
 {
 	// launch options
-	if (!options.midi.empty())
+	if (!options.renderInputs.empty())
+	{
+		PrepareBatchRender();
+	}
+	else if (!options.midi.empty())
 	{
 		LoadMIDIFile(options.midi);
 	}
@@ -245,6 +490,12 @@ void MainWindow::Run()
 		double frameStartTime = glfwGetTime();
 
 		windowSystem.PollEvents();
+
+		// a continued load starts once the previous one stopped, an archive is listed,
+		// a file changed on disk, and a batch render moves to its next file
+		PollEntryScan();
+		CheckForFileChanges();
+		UpdateBatchRender();
 		if (midiApp->WasLocalizationDirty())
 		{
 			BuildMenuBar();

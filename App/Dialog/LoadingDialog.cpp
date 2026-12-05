@@ -1,9 +1,24 @@
 #include "LoadingDialog.h"
 #include "../../MIDI/AbstractMIDILoader.h"
 
-void LoadingDialog::DrawContent() 
+void LoadingDialog::OnOpen()
 {
-	bool pendingClose = false;
+	cancelling = false;
+}
+
+void LoadingDialog::DrawContent()
+{
+	if (cancelling)
+	{
+		// The loader stops itself. Staying open until it has actually stopped makes Cancel
+		// visible, and keeps a new load from starting while this one is still unwinding.
+		ImGui::Text("Cancelling the load...");
+		ImGui::TextDisabled("The parser stops at the next track.");
+		if (!app->IsLoading())
+			Close();
+		return;
+	}
+
 	prog = app->GetProgress();
 	if (!prog)
 	{
@@ -17,23 +32,18 @@ void LoadingDialog::DrawContent()
 		{
 			double pVal = prog->GetBar(i)();
 			if (pVal > 0)
-				ImGui::ProgressBar(pVal, ImVec2(0.0f, 0.0f));
+				ImGui::ProgressBar((float)pVal, ImVec2(0.0f, 0.0f));
 		}
 
 		if (ImGui::Button(TRANSLATE("dialog.cancel").c_str()))
 		{
 			prog->Stop();
-			pendingClose = true;
-			std::cout << "Loading canceled" << std::endl;
+			cancelling = true;
+			std::cout << "Cancelling the load" << std::endl;
 		}
 	}
 
 	if (!app->IsLoading())
-	{
-		pendingClose = true;
-	}
-
-	if (pendingClose)
 	{
 		Close();
 	}

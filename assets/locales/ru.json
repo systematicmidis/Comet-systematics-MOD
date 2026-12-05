@@ -40,6 +40,7 @@
   "dialog.no": "Нет",
 
   "dialog.loading.title": "Загрузка...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "Рендеринг видео",
   "dialog.render.input": "Входные данные",

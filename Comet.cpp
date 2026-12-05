@@ -2,6 +2,8 @@
 #include "App/MainWindow.h"
 #include "Telemetry/CometLog.h"
 #include "Telemetry/CrashReporter.h"
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <curl/curl.h>
@@ -68,7 +70,49 @@ int main(int argc, char** argv)
 	// Capture Comet's own console output from the very start so a crash report carries context.
 	CometLog::Install();
 
-	const std::string launchFile = GetLaunchFile();
+	// --render <output> <input>... renders each file in turn; --headless hides the window,
+	// --fps N and --size WxH override the render settings (which otherwise come from config).
+	WindowLaunchOptions launchOptions;
+	bool renderRequested = false;
+
+	for (int i = 1; i < argc; ++i)
+	{
+		const std::string arg = argv[i];
+		if (arg == "--render")
+		{
+			renderRequested = true;
+			if (i + 1 < argc) launchOptions.renderOutput = argv[++i];
+		}
+		else if (arg == "--headless")
+			launchOptions.headless = true;
+		else if (arg == "--fps" && i + 1 < argc)
+			launchOptions.renderFPS = std::atoi(argv[++i]);
+		else if (arg == "--size" && i + 1 < argc)
+			std::sscanf(argv[++i], "%dx%d", &launchOptions.renderWidth,
+				&launchOptions.renderHeight);
+		else if (!arg.empty() && arg[0] != '-')
+			launchOptions.renderInputs.emplace_back(arg);
+	}
+
+	if (renderRequested &&
+		(launchOptions.renderOutput.empty() || launchOptions.renderInputs.empty()))
+	{
+		std::cerr << "Usage: Comet --render <output folder or video> <midi>... [--headless] "
+			"[--fps N] [--size WxH]" << std::endl;
+		CometLog::Uninstall();
+		return 2;
+	}
+
+	// A plain file argument still opens that song; --render takes every non-switch argument
+	// as an input of its own.
+	const std::string launchFile = renderRequested ? std::string() : GetLaunchFile();
+
+	if (!renderRequested)
+	{
+		launchOptions.renderInputs.clear();
+		launchOptions.renderOutput.clear();
+		launchOptions.headless = false;
+	}
 
 	// After a crash Comet relaunches itself with this flag to upload the queued report. That
 	// helper must not open a window, load a config or install crash handlers of its own.
@@ -136,7 +180,8 @@ int main(int argc, char** argv)
 		CometLog::Uninstall();
 		return 1;
 	}
-	mainWindow.SetLaunchOptions(WindowLaunchOptions{ .midi = launchFile });
+	launchOptions.midi = launchFile;
+	mainWindow.SetLaunchOptions(std::move(launchOptions));
 
 	// Retry anything a previous run couldn't deliver.
 	CrashReporter::FlushPendingInBackground();

@@ -179,6 +179,7 @@ add_executable(Comet
     App/Diagnosis/DiagnosisPanel.cpp
     App/Dialog/DialogMacros.h
     App/Dialog/LoadingDialog.cpp
+    App/Dialog/LoadReportDialog.cpp
     App/Dialog/ArchiveEntryDialog.cpp
     App/Dialog/MessageDialog.cpp
     App/Dialog/RenderVideoDialog.cpp

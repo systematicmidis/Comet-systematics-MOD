@@ -40,6 +40,7 @@
   "dialog.no": "Não",
 
   "dialog.loading.title": "Carregando...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "Renderizar vídeo",
   "dialog.render.input": "Entrada",

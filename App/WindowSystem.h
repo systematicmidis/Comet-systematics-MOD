@@ -52,6 +52,8 @@ public:
 	void SetContent(std::function<void()> fn) { content = std::move(fn); }
 	void SetOnResize(std::function<void(int, int)> fn) { onResize = std::move(fn); }
 	void SetOnClosed(std::function<void()> fn) { onClosed = std::move(fn); }
+	// Files dropped onto the window, as UTF-8 paths. Only regular files are passed.
+	void SetOnDrop(std::function<void(const std::vector<std::string>&)> fn) { onDrop = std::move(fn); }
 
 	// --- control -------------------------------------------------------------
 	void MakeCurrent(); // GL context + ImGui context
@@ -90,6 +92,7 @@ private:
 	std::function<void()> content;
 	std::function<void(int, int)> onResize;
 	std::function<void()> onClosed;
+	std::function<void(const std::vector<std::string>&)> onDrop;
 
 	bool fullscreen = false;
 	int lastX = 0, lastY = 0, lastW = 0, lastH = 0;

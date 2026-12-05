@@ -40,6 +40,7 @@
   "dialog.no": "नहीं",
 
   "dialog.loading.title": "लोड हो रहा है...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "वीडियो रेंडर करें",
   "dialog.render.input": "इनपुट",

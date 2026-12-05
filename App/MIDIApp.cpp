@@ -129,14 +129,42 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 {
 	std::lock_guard<std::mutex> lock(appMutex);
 
-	if (loading) return;
+	if (loading)
+	{
+		// The previous load is still stopping (for example after Cancel). Starting this
+		// one now would have two loaders writing the same sequence, so it waits for that
+		// one to stop instead of being silently dropped.
+		pendingLoad.waiting = true;
+		pendingLoad.path = path;
+		pendingLoad.entry = archiveEntry;
+		return;
+	}
+
 	UnloadMIDI();
+
+	// A sequence left by a load that was replaced must not be applied on top of this one.
+	pendingSeq.reset();
+	pendingLoadReport = LoadReport{};
+	hasPendingSeq.store(false);
+
 	loading.store(true);
 	std::unique_ptr<AbstractMIDILoader> loader = CreateLoader(path, archiveEntry);
 	prog = loader.get();
 
-	std::thread([this, loader = std::move(loader), pathStr = std::string(path)]() {
+	std::thread([this, loader = std::move(loader), pathStr = std::string(path),
+		entryStr = archiveEntry]() {
 		std::unique_ptr<MIDISequence> seq;
+
+		// The report is filled here, where the times are measured, and handed to the UI
+		// thread together with the sequence.
+		LoadReport report;
+		report.path = pathStr;
+		report.entry = entryStr;
+
+		std::error_code fileError;
+		const auto fileSize = std::filesystem::file_size(std::filesystem::u8path(pathStr), fileError);
+		if (!fileError) report.fileBytes = (long long)fileSize;
+
 		try
 		{
 			auto* config = this->GetConfig();
@@ -144,7 +172,8 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 			seq = loader->Load(config->midi.timeBasedLoading);
 			long endMs = static_cast<long>(Utils::GetCurrTime<std::chrono::milliseconds>());
 
-			std::cout << "Loaded in " << (endMs - startMs) << "ms" << std::endl;
+			report.parseMilliseconds = endMs - startMs;
+			std::cout << "Loaded in " << report.parseMilliseconds << "ms" << std::endl;
 		}
 		catch (const std::runtime_error& e)
 		{
@@ -164,6 +193,22 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 
 		if (!hasStopped && seq)
 		{
+			report.valid = true;
+			report.notes = seq->GetNotes();
+			report.tracks = (int)seq->trackCount;
+			report.noteTracks = seq->noteTrackCount;
+			report.resolution = seq->resolution;
+			report.tempos = seq->tempos.size();
+			report.timeSignatures = seq->timeSignatures.size();
+			report.timeBased = seq->timeBased;
+			report.lengthSeconds = seq->CalcLengthMilliseconds() / 1000.0;
+
+			for (size_t key = 0; key < MIDI_KEYS; key++)
+			{
+				if (seq->mergedNotes[key].Size() > 0)
+					report.keysUsed++;
+			}
+
 			this->pendingTitle = std::filesystem::path(pathStr).filename().string();
 			seq->SetSequenceID(MIDISequence::NextSequenceID()); // will be used for rebuilding key index data
 
@@ -186,6 +231,7 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 			for (auto& f : fs) f.get();
 			this->pendingKeyIndex = std::move(data);
 
+			this->pendingLoadReport = report;
 			this->pendingSeq = std::move(seq);
 			this->hasPendingSeq.store(true);
 		}
@@ -206,9 +252,23 @@ void MIDIApp::UnloadMIDI()
 	mainWindow->SetTitleInfo();
 }
 
+void MIDIApp::StartPendingLoad()
+{
+	if (!pendingLoad.waiting || loading) return;
+
+	const std::string path = std::move(pendingLoad.path);
+	const std::string entry = std::move(pendingLoad.entry);
+	pendingLoad = PendingLoad{};
+
+	if (!path.empty())
+		LoadMIDI(path.c_str(), entry);
+}
+
 void MIDIApp::UpdatePendingSequence()
 {
 	if (!hasPendingSeq.exchange(false)) return;
+
+	lastLoadReport = pendingLoadReport;
 
 	MIDISequence* seq = pendingSeq.get();
 	if (pendingKeyIndex) renderer->SetKeyIndexData(std::move(pendingKeyIndex));
@@ -501,6 +561,7 @@ MIDISequence* MIDIApp::GetRendererSequence()
 
 void MIDIApp::Update()
 {
+	StartPendingLoad();
 	UpdatePendingSequence();
 
 	ImVec4 bgColor = config.render.GetBackground();

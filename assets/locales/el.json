@@ -40,6 +40,7 @@
   "dialog.no": "Όχι",
 
   "dialog.loading.title": "Φόρτωση...",
+    "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "Απόδοση βίντεο",
   "dialog.render.input": "Είσοδος",

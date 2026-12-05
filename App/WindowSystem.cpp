@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 
 namespace
@@ -53,6 +54,29 @@ Window::Window(WindowSystem* system, GLFWwindow* handle, WindowState st, Window*
 			glfwMakeContextCurrent(prev);
 		});
 
+	glfwSetDropCallback(handle, [](GLFWwindow* h, int count, const char** paths)
+		{
+			auto* self = static_cast<Window*>(glfwGetWindowUserPointer(h));
+			if (!self || !self->onDrop) return;
+
+			// Dropped paths arrive as UTF-8, so they go straight to the loader. A folder
+			// is skipped: only files can be opened.
+			std::vector<std::string> files;
+			files.reserve((size_t)count);
+			for (int i = 0; i < count; ++i)
+			{
+				if (paths[i] == nullptr) continue;
+
+				std::error_code ec;
+				if (!std::filesystem::is_regular_file(std::filesystem::u8path(paths[i]), ec))
+					continue;
+
+				files.emplace_back(paths[i]);
+			}
+
+			if (!files.empty()) self->onDrop(files);
+		});
+
 	glfwMakeContextCurrent(handle);
 	glfwSwapInterval(state.vsync ? 1 : 0);
 
@@ -72,9 +96,11 @@ Window::Window(WindowSystem* system, GLFWwindow* handle, WindowState st, Window*
 Window::~Window()
 {
 	glfwSetFramebufferSizeCallback(handle, nullptr);
+	glfwSetDropCallback(handle, nullptr);
 	glfwSetWindowUserPointer(handle, nullptr);
 	onResize = nullptr;
 	onClosed = nullptr;
+	onDrop = nullptr;
 	content = nullptr;
 
 	glfwMakeContextCurrent(handle);

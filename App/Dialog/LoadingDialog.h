@@ -16,8 +16,11 @@ public:
 		return "dialog.loading.title";
 	}
 
+	void OnOpen() override;
 	void DrawContent() override;
 private:
 	Progress* prog;
 	MIDIApp* app;
+	// Cancel was pressed and the loader is still winding down.
+	bool cancelling = false;
 };
