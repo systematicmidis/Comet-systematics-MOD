@@ -29,8 +29,8 @@ struct ThemeColors
 
     ImVec4 inputBg =       ImVec4(1.00f, 1.00f, 1.00f, 1.00f); // Text input/checkbox backgrounds
 
-    ImVec4 accent =        ImVec4(0.85f, 0.15f, 0.15f, 1.00f); // Checkmarks, slider grabs, plot lines (Comet red)
-    ImVec4 accentActive =  ImVec4(0.70f, 0.10f, 0.10f, 1.00f); // Active grabbers (Deeper red)
+    ImVec4 accent =        ImVec4(0.72f, 0.16f, 0.16f, 1.00f); // Checkmarks, slider grabs, plot lines (SYSTEMATICS red, light)
+    ImVec4 accentActive =  ImVec4(0.90f, 0.24f, 0.24f, 1.00f); // Active grabbers (Brighter red, light)
 
     ImVec4 border =        ImVec4(0.80f, 0.80f, 0.80f, 1.00f);
     ImVec4 separator =     ImVec4(0.75f, 0.75f, 0.75f, 1.00f);

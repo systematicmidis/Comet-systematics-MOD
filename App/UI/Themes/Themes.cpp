@@ -43,8 +43,8 @@ void CometDefaultThemes::InitializeDefaultThemes()
 
 	dmColors.inputBg = ImVec4(0.12f, 0.12f, 0.12f, 1.00f); // Text input/checkbox backgrounds
 
-	dmColors.accent = ImVec4(0.85f, 0.15f, 0.15f, 1.00f); // Checkmarks, slider grabs (Comet red)
-	dmColors.accentActive = ImVec4(0.70f, 0.10f, 0.10f, 1.00f); // Active grabbers (Deeper red)
+	dmColors.accent = ImVec4(0.78f, 0.20f, 0.20f, 1.00f); // Checkmarks, slider grabs (SYSTEMATICS red, dark)
+	dmColors.accentActive = ImVec4(0.94f, 0.30f, 0.30f, 1.00f); // Active grabbers (Brighter red, dark)
 
 	dmColors.border = ImVec4(0.10f, 0.10f, 0.10f, 1.00f); // Dark, crisp borders
 	dmColors.separator = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
