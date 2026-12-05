@@ -5,6 +5,7 @@
 #include "Dialog/RenderVideoDialog.h"
 #include "Dialog/SettingsDialog.h"
 #include "Dialog/MessageDialog.h"
+#include "Dialog/UpdateDialog.h"
 #include "imgui.h"
 #include "Render/Renderer/PrimitiveShaders.h"
 #include "Fonts.h"
@@ -80,10 +81,11 @@ void MainWindow::InitializeDialogs()
 	renderVideoDialog = std::make_unique<RenderVideoDialog>(midiApp.get());
 	settingsDialog = std::make_unique<SettingsDialog>(midiApp.get());
 	messageDialog = std::make_unique<MessageDialog>(midiApp->GetLocalization());
+	updateDialog = std::make_unique<UpdateDialog>(updateChecker.get(), midiApp->GetLocalization());
 
 	for (Dialog* d : std::initializer_list<Dialog*>{
 		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
-		settingsDialog.get(), messageDialog.get() })
+		settingsDialog.get(), messageDialog.get(), updateDialog.get() })
 	{
 		d->Attach(&windowSystem, mainWindow);
 	}
@@ -136,45 +138,8 @@ void MainWindow::BuildMenuBar()
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.kofi"), [this]() {
 		Utils::OpenURL("https://ko-fi.com/ponluxime");
 		}));
-	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this, localization]() {
-		if (!this->updateChecker) return;
-
-		auto result = this->updateChecker->CheckForUpdate();
-		auto* msgDlg = this->messageDialog.get();
-		if (!msgDlg) return;
-
-		switch (result.status)
-		{
-		case UpdateChecker::UPDATE_AVAILABLE:
-		{
-			std::string msg = std::vformat(
-				TRANSLATE("dialog.update.available.content"),
-				std::make_format_args(result.retrievedVersion.ToString())
-			);
-			msgDlg->Open("dialog.update.available.title", msg, MessageDialog::ButtonType::YesNo, [result](MessageDialog::Result res)
-				{
-					if (res == MessageDialog::Result::Yes)
-					{
-						Utils::OpenURL(result.githubUrl);
-					}
-				});
-			break;
-		}
-		case UpdateChecker::UP_TO_DATE:
-		{
-			msgDlg->Open("dialog.update.synced.title",
-				TRANSLATE("dialog.update.synced.content"),
-				MessageDialog::ButtonType::OK);
-			break;
-		}
-		case UpdateChecker::CHECK_ERROR:
-		{
-			msgDlg->Open("dialog.update.error.title",
-				TRANSLATE("dialog.update.error.content"),
-				MessageDialog::ButtonType::OK);
-			break;
-		}
-		}
+			helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this]() {
+		if (this->updateDialog) this->updateDialog->Open();
 		}));
 }
 

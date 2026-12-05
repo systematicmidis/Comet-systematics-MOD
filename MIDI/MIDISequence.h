@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 #include "MIDITrack.h"
 #include "Events/TempoEvent.h"
@@ -21,6 +22,9 @@ public:
 	uint16_t resolution;
 	uint16_t trackCount;
 	std::vector<MIDITrack> tracks{};
+	// Name of each note track (0-based, matching NOTE_TRACK_BIT_IDX in the packed note data).
+	// Empty when the file didn't name the track.
+	std::vector<std::string> noteTrackNames{};
 	std::vector<TempoEvent> tempos{};
 	std::vector<TimeSignatureEvent> timeSignatures{};
 	std::array<NoteSequence, MIDI_KEYS> mergedNotes{};

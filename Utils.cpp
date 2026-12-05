@@ -2,6 +2,8 @@
 #include <nfd.h>
 #include <iostream>
 #include <fstream>
+#include <random>
+#include <algorithm>
 #include <optional>
 #include <vector>
 #include <filesystem>
@@ -652,4 +654,217 @@ namespace Utils
         if (smoothedRate <= 0.0 || completed >= total) return 0.0;
         return static_cast<double>(total - completed) / smoothedRate;
     }
+    std::string NormalizeDecimalDigits(const std::string& text)
+    {
+        std::string digits;
+        digits.reserve(text.size());
+
+        for (char c : text)
+        {
+            if (c >= '0' && c <= '9')
+                digits.push_back(c);
+        }
+
+        const std::size_t firstNonZero = digits.find_first_not_of('0');
+        if (firstNonZero == std::string::npos)
+            return "1"; // empty or all zeros -> multiplier disabled
+
+        return digits.substr(firstNonZero);
+    }
+
+    std::string RandomDecimalDigits(size_t digits)
+    {
+        if (digits == 0)
+            digits = 1;
+
+        std::random_device device;
+        std::mt19937 generator(device());
+        std::uniform_int_distribution<int> leading(1, 9);
+        std::uniform_int_distribution<int> anyDigit(0, 9);
+
+        std::string result;
+        result.reserve(digits);
+        result.push_back(static_cast<char>('0' + leading(generator)));
+
+        for (size_t i = 1; i < digits; i++)
+            result.push_back(static_cast<char>('0' + anyDigit(generator)));
+
+        return result;
+    }
+
+    std::string BigMulAddU64(const std::string& decimalDigits, uint64_t factor, uint64_t addend)
+    {
+        // Grade-school litte-endian accumulation. `factor` is a note count (well below 2^32),
+        // so `digit * factor + carry` stays comfortably inside 64 bits.
+        uint64_t carry = addend;
+        std::string result;
+        result.reserve(decimalDigits.size() + 24);
+
+        for (auto it = decimalDigits.rbegin(); it != decimalDigits.rend(); ++it)
+        {
+            if (*it < '0' || *it > '9') continue;
+
+            const uint64_t value = static_cast<uint64_t>(*it - '0') * factor + carry;
+            result.push_back(static_cast<char>('0' + (value % 10ull)));
+            carry = value / 10ull;
+        }
+
+        while (carry > 0)
+        {
+            result.push_back(static_cast<char>('0' + (carry % 10ull)));
+            carry /= 10ull;
+        }
+
+        std::reverse(result.begin(), result.end());
+
+        const std::size_t firstNonZero = result.find_first_not_of('0');
+        if (firstNonZero == std::string::npos)
+            return "0";
+
+        return result.substr(firstNonZero);
+    }
+
+    std::string BigDivU64(const std::string& decimalDigits, uint64_t divisor, uint64_t* remainder)
+    {
+        if (remainder) *remainder = 0;
+        if (divisor == 0) return "0";
+
+        // Grade-school long division on the digit string; `divisor` is a note count (< 2^32), so
+        // `remainder * 10 + digit` can't overflow 64 bits.
+        std::string quotient;
+        quotient.reserve(decimalDigits.size());
+        uint64_t rem = 0;
+
+        for (char c : decimalDigits)
+        {
+            if (c < '0' || c > '9') continue;
+
+            rem = rem * 10ull + static_cast<uint64_t>(c - '0');
+            quotient.push_back(static_cast<char>('0' + (rem / divisor)));
+            rem %= divisor;
+        }
+
+        if (remainder) *remainder = rem;
+
+        const std::size_t firstNonZero = quotient.find_first_not_of('0');
+        if (firstNonZero == std::string::npos) return "0";
+        return quotient.substr(firstNonZero);
+    }
+
+    std::string BigSubU64(const std::string& decimalDigits, uint64_t value)
+    {
+        std::string digits;
+        digits.reserve(decimalDigits.size());
+        for (char c : decimalDigits)
+        {
+            if (c >= '0' && c <= '9') digits.push_back(c);
+        }
+
+        const std::size_t firstNonZero = digits.find_first_not_of('0');
+        if (firstNonZero == std::string::npos) return "0";
+        digits = digits.substr(firstNonZero);
+
+        const std::string valueText = std::to_string(value);
+        if (digits.size() < valueText.size() ||
+            (digits.size() == valueText.size() && digits <= valueText))
+            return "0";
+
+        int i = static_cast<int>(digits.size()) - 1;
+        int j = static_cast<int>(valueText.size()) - 1;
+        int borrow = 0;
+
+        while (i >= 0 && (j >= 0 || borrow > 0))
+        {
+            const int subtrahend = (j >= 0 ? valueText[j] - '0' : 0) + borrow;
+            int diff = (digits[i] - '0') - subtrahend;
+            if (diff < 0) { diff += 10; borrow = 1; }
+            else { borrow = 0; }
+
+            digits[i] = static_cast<char>('0' + diff);
+            --i; --j;
+        }
+
+        const std::size_t trimmed = digits.find_first_not_of('0');
+        if (trimmed == std::string::npos) return "0";
+        return digits.substr(trimmed);
+    }
+
+    std::string FormatWithCommas(const std::string& decimalDigits)
+    {
+        if (decimalDigits.empty())
+            return decimalDigits;
+
+        const bool negative = decimalDigits[0] == '-';
+        const std::string body = decimalDigits.substr(negative ? 1 : 0);
+
+        std::string result;
+        result.reserve(body.size() + body.size() / 3 + (negative ? 1 : 0));
+
+        int group = 0;
+        for (std::size_t i = body.size(); i-- > 0; )
+        {
+            result.push_back(body[i]);
+
+            if (++group == 3 && i > 0)
+            {
+                result.push_back(',');
+                group = 0;
+            }
+        }
+
+        if (negative) result.push_back('-');
+
+        std::reverse(result.begin(), result.end());
+        return result;
+    }
+
+    std::string AbbreviateBigNumber(const std::string& decimalDigits)
+    {
+        const std::size_t firstNonZero = decimalDigits.find_first_not_of('0');
+        if (firstNonZero == std::string::npos)
+            return "0";
+
+        const std::string digits = decimalDigits.substr(firstNonZero);
+        if (digits.size() <= 4)
+            return digits; // too small to abbreviate
+
+        static const char* const NAMES[] = {
+            "", "thousand", "million", "billion", "trillion", "quadrillion",
+            "quintillion", "sextillion", "septillion", "octillion", "nonillion",
+            "decillion", "undecillion", "duodecillion", "tredecillion", "quattuordecillion",
+            "quindecillion", "sexdecillion", "septendecillion", "octodecillion",
+            "novemdecillion", "vigintillion"
+        };
+
+        const std::size_t exponent = digits.size() - 1;
+        const std::size_t group = exponent / 3;
+
+        std::string mantissa = digits.substr(0, std::min<std::size_t>(4, digits.size()));
+
+        if (group >= sizeof(NAMES) / sizeof(NAMES[0]))
+        {
+            // Scientific notation: always one digit before the decimal point.
+            if (mantissa.size() > 1)
+            {
+                mantissa.insert(mantissa.begin() + 1, '.');
+                while (mantissa.size() > 2 && mantissa.back() == '0') mantissa.pop_back();
+                if (!mantissa.empty() && mantissa.back() == '.') mantissa.pop_back();
+            }
+
+            return mantissa + "e" + std::to_string(exponent);
+        }
+
+        // The decimal point sits (exponent % 3) digits after the first significant digit, so
+        // 12345 -> "12.34 thousand" while 1000000 -> "1 million".
+        const std::size_t dotPos = exponent % 3 + 1;
+        if (mantissa.size() > dotPos)
+        {
+            mantissa.insert(mantissa.begin() + dotPos, '.');
+            while (mantissa.size() > dotPos + 1 && mantissa.back() == '0') mantissa.pop_back();
+            if (!mantissa.empty() && mantissa.back() == '.') mantissa.pop_back();
+        }
+
+        return mantissa + " " + NAMES[group];
+    }
+
 }

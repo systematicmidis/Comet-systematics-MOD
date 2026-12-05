@@ -59,12 +59,41 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			this->overlayInfo = overlay;
 		}
 
+		std::optional<ConfigSection> graphSec = config->GetSection("graph");
+		if (graphSec)
+		{
+			ConfigGraph graph;
+			graph.enabled = graphSec->GetBoolean("enabled", false);
+			graph.separate = graphSec->GetBoolean("separate", false);
+			graph.windowSeconds = graphSec->GetFloat("windowSeconds", 10.0f);
+			graph.widthFraction = graphSec->GetFloat("widthFraction", 0.32f);
+			graph.heightFraction = graphSec->GetFloat("heightFraction", 0.40f);
+			graph.zoomOutMinSeconds = graphSec->GetFloat("zoomOutMinSeconds", 1.0f);
+			graph.zoomOutMaxSeconds = graphSec->GetFloat("zoomOutMaxSeconds", 3.0f);
+			graph.alignment = static_cast<NoteCounterAlignment>(graphSec->GetInt("alignment", static_cast<int>(NoteCounterAlignment::TopLeft)));
+
+			{
+				std::array<float, 4> npsRgba{};
+				Config::LoadColor(root["graph"], "npsColor", npsRgba, graph.npsColor);
+				graph.npsColor = ImVec4(npsRgba[0], npsRgba[1], npsRgba[2], 1.0f);
+			}
+
+			{
+				std::array<float, 4> polyRgba{};
+				Config::LoadColor(root["graph"], "polyColor", polyRgba, graph.polyColor);
+				graph.polyColor = ImVec4(polyRgba[0], polyRgba[1], polyRgba[2], 1.0f);
+			}
+
+			this->graph = graph;
+		}
+
 		std::optional<ConfigSection> midiSec = config->GetSection("midi");
 		if (midiSec)
 		{
 			ConfigMIDI midi;
-			midi.multithreadedLoading = midiSec->GetBoolean("multithreaded", false);
+			midi.multithreadedLoading = midiSec->GetBoolean("multithreaded", true);
 			midi.timeBasedLoading = midiSec->GetBoolean("timeBased", false);
+			midi.cjcmcgPath = midiSec->GetString("cjcmcgPath", "");
 
 			this->midi = midi;
 		}
@@ -79,7 +108,45 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 
 			this->navigation = navigation;
 		}
-		
+
+		std::optional<ConfigSection> multiplierSec = config->GetSection("multiplier");
+		if (multiplierSec)
+		{
+			ConfigMultiplier multiplier;
+			multiplier.enabled = multiplierSec->GetBoolean("enabled", false);
+			multiplier.value = Utils::NormalizeDecimalDigits(multiplierSec->GetRawString("value", "1"));
+			multiplier.melodyNotes = (uint64_t)std::max(0, multiplierSec->GetInt("melodyNotes", 0));
+			multiplier.npsPolyBoostThreshold = (uint64_t)std::max(0, multiplierSec->GetInt("npsPolyThreshold", 0));
+			multiplier.randomizePresets = multiplierSec->GetBoolean("randomizePresets", false);
+			multiplier.multiplyGraph = multiplierSec->GetBoolean("multiplyGraph", true);
+
+			// Tracks the multiplier leaves alone. Stored as a sequence so it can grow with the file.
+			const YAML::Node unmultiplied = root["multiplier"] && root["multiplier"]["unmultipliedTracks"]
+				? root["multiplier"]["unmultipliedTracks"]
+				: YAML::Node();
+
+			if (unmultiplied && unmultiplied.IsSequence())
+			{
+				for (const YAML::Node& entry : unmultiplied)
+				{
+					// Every note packs at most 13 bits of track index, so anything larger is junk.
+					const int track = entry.as<int>(-1);
+					if (track >= 0 && track < 8192)
+						multiplier.unmultipliedTracks.push_back((uint16_t)track);
+				}
+			}
+
+			this->multiplier = multiplier;
+		}
+
+		std::optional<ConfigSection> crashSec = config->GetSection("crashReports");
+		if (crashSec)
+		{
+			ConfigCrashReports crashReports;
+			crashReports.enabled = crashSec->GetBoolean("enabled", false);
+			this->crashReports = crashReports;
+		}
+
 		std::optional<ConfigSection> renderSec = config->GetSection("render");
 		if (renderSec)
 		{
@@ -155,12 +222,36 @@ void MIDIPlayerConfig::SaveConfig()
 	config["overlay"]["style"] = static_cast<int>(overlayInfo.overlayStyle);
 	config["overlay"]["alignment"] = static_cast<int>(overlayInfo.overlayAlignment);
 
+	config["graph"]["enabled"] = graph.enabled;
+	config["graph"]["separate"] = graph.separate;
+	config["graph"]["windowSeconds"] = graph.windowSeconds;
+	config["graph"]["widthFraction"] = graph.widthFraction;
+	config["graph"]["heightFraction"] = graph.heightFraction;
+	config["graph"]["zoomOutMinSeconds"] = graph.zoomOutMinSeconds;
+	config["graph"]["zoomOutMaxSeconds"] = graph.zoomOutMaxSeconds;
+	config["graph"]["alignment"] = static_cast<int>(graph.alignment);
+	config["graph"]["npsColor"] = Utils::EncodeColor(graph.npsColor);
+	config["graph"]["polyColor"] = Utils::EncodeColor(graph.polyColor);
+
 	config["midi"]["multithreaded"] = midi.multithreadedLoading;
 	config["midi"]["timeBased"] = midi.timeBasedLoading;
+	config["midi"]["cjcmcgPath"] = midi.cjcmcgPath;
 
 	config["navigation"]["alwaysHideBar"] = navigation.alwaysHideBar;
 	config["navigation"]["seekForwardSeconds"] = navigation.seekForwardSeconds;
 	config["navigation"]["seekBackwardSeconds"] = navigation.seekBackwardSeconds;
+
+	config["multiplier"]["enabled"] = multiplier.enabled;
+	config["multiplier"]["value"] = multiplier.value;
+	config["multiplier"]["melodyNotes"] = (long long)multiplier.melodyNotes;
+	config["multiplier"]["npsPolyThreshold"] = (long long)multiplier.npsPolyBoostThreshold;
+	config["multiplier"]["randomizePresets"] = multiplier.randomizePresets;
+	config["multiplier"]["multiplyGraph"] = multiplier.multiplyGraph;
+	config["multiplier"]["unmultipliedTracks"] = YAML::Node(YAML::NodeType::Sequence);
+	for (uint16_t track : multiplier.unmultipliedTracks)
+		config["multiplier"]["unmultipliedTracks"].push_back((int)track);
+
+	config["crashReports"]["enabled"] = crashReports.enabled;
 
 	config["render"]["width"] = render.GetWidth();
 	config["render"]["height"] = render.GetHeight();

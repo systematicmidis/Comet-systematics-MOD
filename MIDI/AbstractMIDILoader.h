@@ -93,9 +93,30 @@ protected:
 		std::vector<MIDIMessageEvent> messages;
 		std::vector<TempoEvent> tempos;
 		std::vector<TimeSignatureEvent> timeSignatures;
+		std::string name;
 		long length = 0;
 		bool multiChannel = false;
 	};
+
+	// Track name meta events are free-form bytes; keep them short and printable so they can be
+	// listed in the settings without dragging control characters into the UI.
+	static std::string SanitizeTrackName(const uint8_t* data, uint32_t length)
+	{
+		std::string name;
+		name.reserve(std::min<std::size_t>(length, 64));
+
+		for (uint32_t i = 0; i < length && name.size() < 64; i++)
+		{
+			const uint8_t c = data[i];
+			if (c >= 32 && c < 127)
+				name.push_back((char)c);
+		}
+
+		while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
+		while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
+
+		return name;
+	}
 
 	MIDIStreamInfo OpenMIDIFileStream(const std::filesystem::path& path)
 	{

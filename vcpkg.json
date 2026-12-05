@@ -3,6 +3,7 @@
     "version-string": "1.10.0",
     "dependencies": [
         "curl",
+        "libarchive",
         "glfw3",
         "glm",
         "miniz",

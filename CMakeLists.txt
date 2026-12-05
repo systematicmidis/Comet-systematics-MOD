@@ -73,6 +73,10 @@ find_package(yaml-cpp CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(CURL CONFIG REQUIRED)
 find_package(miniz CONFIG REQUIRED)
+# vcpkg's libarchive port installs headers and a static library but no CMake
+# package config, so locate them directly.
+find_path(LIBARCHIVE_INCLUDE_DIR NAMES archive.h REQUIRED)
+find_library(LIBARCHIVE_LIBRARY NAMES archive libarchive REQUIRED)
 
 # RtMidi's vcpkg port installs headers and a library. Create a stable imported
 # target instead of relying on a port-specific CMake target name.
@@ -176,6 +180,7 @@ add_executable(Comet
     App/Dialog/MessageDialog.cpp
     App/Dialog/RenderVideoDialog.cpp
     App/Dialog/SettingsDialog.cpp
+    App/Dialog/UpdateDialog.cpp
     App/UI/Dialog.h
     App/UI/NavigationBar.cpp
     App/UI/Themes/Themes.cpp
@@ -271,6 +276,10 @@ add_executable(Comet
     Render/NoteCounter/NoteCounterStyles.h
     Render/NoteCounter/StatsOverlayRenderer.cpp
 
+    # --- Telemetry -----------------------------------------------------------
+    Telemetry/CometLog.cpp
+    Telemetry/CrashReporter.cpp
+
     # --- FFmpeg --------------------------------------------------------------
     FFmpeg/FFmpegCommandBuilder.cpp
     FFmpeg/FFmpegGPU.cpp
@@ -301,6 +310,7 @@ set_source_files_properties(
 
 target_include_directories(Comet PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${LIBARCHIVE_INCLUDE_DIR}
 )
 
 target_sources(Comet PRIVATE
@@ -320,6 +330,7 @@ target_link_libraries(Comet PRIVATE
     glfw
     OpenGL::GL
     yaml-cpp::yaml-cpp
+    ${LIBARCHIVE_LIBRARY}
     glm::glm
     miniz::miniz
     RtMidi::RtMidi
@@ -343,7 +354,7 @@ if(WIN32)
     if(MINGW)
         target_link_libraries(Comet PRIVATE winmm avrt)
     endif()
-    target_link_libraries(Comet PRIVATE Shell32)
+    target_link_libraries(Comet PRIVATE Shell32 dbghelp)
 
     add_custom_command(TARGET Comet POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -15,6 +15,7 @@ class LoadingDialog;
 class RenderVideoDialog;
 class SettingsDialog;
 class MessageDialog;
+class UpdateDialog;
 struct GLFWwindow;
 
 struct WindowLaunchOptions
@@ -91,4 +92,5 @@ private:
 	std::unique_ptr<RenderVideoDialog> renderVideoDialog;
 	std::unique_ptr<SettingsDialog> settingsDialog;
 	std::unique_ptr<MessageDialog> messageDialog;
+	std::unique_ptr<UpdateDialog> updateDialog;
 };

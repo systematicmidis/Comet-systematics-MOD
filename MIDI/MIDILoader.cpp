@@ -108,6 +108,9 @@ std::unique_ptr<MIDISequence> MIDILoader::Load(bool timeBasedLoading)
 		if (!results.notes.Empty())
 		{
 			seq->notes += results.notes.Size();
+			// Note track indices are the order note-bearing tracks appear in, which is exactly how
+			// the note data itself is tagged, so names line up with them.
+			seq->noteTrackNames.push_back(results.name);
 			notesToMerge.push_back(std::move(results.notes));
 			noteTrackIdx++;
 		}
@@ -357,6 +360,11 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 							// 3 and 4 are omitted until it's actually needed
 							midiTrack.timeSignatures.emplace_back(tick, numerator, denominator);
 						}
+						p += len;
+						continue;
+					case 0x03:
+						// Track name, shown by the per-track multiplier settings.
+						midiTrack.name = SanitizeTrackName(p, len);
 						p += len;
 						continue;
 					case 0x0A:

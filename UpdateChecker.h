@@ -34,15 +34,34 @@ public:
 		CHECK_ERROR
 	};
 
-	struct UpdateCheckResult
+	// The branches offered by Help > Check for Updates.
+	enum class Source
 	{
-		UpdateStatus status;
-		Version retrievedVersion;
-		std::string githubUrl;
+		Official = 0,     // MrCHB1/Comet, master
+		SystematicsMOD    // systematicmidis/Comet-systematics-MOD, main
 	};
 
+	struct SourceInfo
+	{
+		const char* name;     // label shown in the dialog
+		const char* repo;     // owner/name on GitHub
+		const char* branch;
+		const char* repoUrl;
+	};
+
+	struct UpdateCheckResult
+	{
+		UpdateStatus status = UP_TO_DATE;
+		std::string githubUrl;
+		// Extra lines for the dialog: the release that is available, or the newest commit seen.
+		std::string detail;
+	};
+
+	static constexpr int SOURCE_COUNT = 2;
+	static const SourceInfo& GetSourceInfo(Source source);
+
 	UpdateChecker() = default;
-	UpdateCheckResult CheckForUpdate();
+	UpdateCheckResult CheckForUpdate(Source source);
 private:
 	Version currVersion = Version::Parse(COMET_VERSION);
 };

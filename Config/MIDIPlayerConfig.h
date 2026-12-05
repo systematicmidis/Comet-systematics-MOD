@@ -4,7 +4,10 @@
 
 #include "ConfigSection.h"
 #include "../MIDI/MIDIDefs.h"
+#include <algorithm>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 enum class RendererType
 {
@@ -82,13 +85,46 @@ struct MIDIPlayerConfig
 		bool opaque;
 	};
 
+	// The Graph overlay: a scrolling line graph of the counter's NPS and polyphony, drawn on the
+	// left by default. Each series has its own colour and the axis labels use the same font as the
+	// note counter (overlayInfo.selectedFontPath).
+	struct ConfigGraph
+	{
+		bool enabled = false;
+
+		// Series colours. NPS is red, polyphony cyan, matching the reference look.
+		ImVec4 npsColor = ImVec4(1.0f, 0.0f, 0.0f, 1.0f);
+		ImVec4 polyColor = ImVec4(0.0f, 1.0f, 1.0f, 1.0f);
+
+		// Draw NPS and polyphony as two stacked graphs (NPS on top, polyphony below), each with its
+		// own y-axis, instead of overlaying both lines on one shared axis.
+		bool separate = false;
+
+		// Seconds of history kept on screen at once.
+		float windowSeconds = 10.0f;
+		// Panel size as a fraction of the viewport.
+		float widthFraction = 0.32f;
+		float heightFraction = 0.40f;
+
+		// How long the y-axis spends zooming back out when a peak scrolls off the left edge. The
+		// actual duration slides between these two bounds with the height of the graph: a low graph
+		// retracts near the minimum, a tall one near the maximum.
+		float zoomOutMinSeconds = 1.0f;
+		float zoomOutMaxSeconds = 3.0f;
+
+		NoteCounterAlignment alignment = NoteCounterAlignment::TopLeft;
+	};
+
 	struct ConfigMIDI
 	{
-		bool multithreadedLoading = false;
+		bool multithreadedLoading = true;
 		bool timeBasedLoading = false;
 		bool loadNotesOnly = false;
 		bool usePlayThread = true;
 		float playSpeed = 1.0f;
+		// Path to an optional .CJCMCG chart used as the note counter/graph source. Empty means the
+		// counter simply counts the loaded MIDI.
+		std::string cjcmcgPath = "";
 	};
 
 	struct ConfigNavigation
@@ -96,6 +132,71 @@ struct MIDIPlayerConfig
 		bool alwaysHideBar = false;
 		float seekForwardSeconds = 10.0f;
 		float seekBackwardSeconds = 10.0f;
+	};
+
+	// Display-only "note farming" multiplier. It never touches the real note data, the
+	// renderer or the audio; it only inflates the counts shown by the note counter overlay.
+	//   displayed = (notes - melody) x multiplier + melody
+	struct ConfigMultiplier
+	{
+		bool enabled = false;
+		// Decimal digits kept as a string so absurdly large values (googol, centillion...)
+		// survive round-tripping through config.yml. "1" means disabled.
+		std::string value = "1";
+		// Leading notes that are left untouched (the melody).
+		uint64_t melodyNotes = 0;
+		// NPS/polyphony are only boosted once they climb above this value.
+		// 0 boosts unconditionally, whatever the note count.
+		uint64_t npsPolyBoostThreshold = 0;
+		// Note tracks whose notes are left alone (0-based note-track index, i.e. the track numbers
+		// the note data itself carries). Unchecking the melody track here is how you farm only the
+		// rest of the song. Empty means every track is multiplied, which is the original behaviour.
+		std::vector<uint16_t> unmultipliedTracks{};
+		// Preset clicks hand back a random number of the preset's size instead of a round power of
+		// ten, so the counter reads like a real note count.
+		bool randomizePresets = false;
+		// Whether the Graph overlay's NPS/polyphony lines are inflated by the multiplier too, so the
+		// graph matches the counter. Off leaves the graph showing the real rates.
+		bool multiplyGraph = true;
+
+		bool IsActive() const { return enabled && value != "1"; }
+
+		bool IsTrackMultiplied(uint16_t track) const
+		{
+			return std::find(unmultipliedTracks.begin(), unmultipliedTracks.end(), track) ==
+				unmultipliedTracks.end();
+		}
+
+		// True when the multiplier is doing anything and at least one track opted out of it.
+		bool SplitsTracks() const { return IsActive() && !unmultipliedTracks.empty(); }
+
+		void SetTrackMultiplied(uint16_t track, bool multiplied)
+		{
+			const auto it = std::find(unmultipliedTracks.begin(), unmultipliedTracks.end(), track);
+
+			if (multiplied)
+			{
+				if (it != unmultipliedTracks.end())
+					unmultipliedTracks.erase(it);
+
+				return;
+			}
+
+			if (it == unmultipliedTracks.end())
+			{
+				unmultipliedTracks.push_back(track);
+				std::sort(unmultipliedTracks.begin(), unmultipliedTracks.end());
+			}
+		}
+	};
+
+	// Crash reporting. The destination is compiled into the app (CrashReporter::DISCORD_WEBHOOK_URL),
+	// so there is no URL here for a user or a config file to change; only the on/off switch lives in
+	// config. Nothing is captured or sent until the user opts in.
+	struct ConfigCrashReports
+	{
+		// Off by default: nothing is captured or sent until the user opts in.
+		bool enabled = false;
 	};
 
 	struct ConfigRender
@@ -240,6 +341,9 @@ struct MIDIPlayerConfig
 	ConfigNavigation navigation{};
 	ConfigRender render{};
 	ConfigOverlayInfo overlayInfo{};
+	ConfigGraph graph{};
+	ConfigMultiplier multiplier{};
+	ConfigCrashReports crashReports{};
 
 	YAML::Node audioSettings;
 	YAML::Node renderersSettings;
