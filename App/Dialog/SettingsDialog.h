@@ -16,6 +16,7 @@ public:
 	const char* GetTitleTranslationKey() override { return "dialog.settings.title"; }
 	void DrawContent() override;
 	ImVec2 GetInitialSize() override { return ImVec2(880.0f, 700.0f); }
+	void OnOpen() override;
 	// ImGuiWindowFlags GetWindowFlags() override { return ImGuiWindowFlags_NoSavedSettings; }
 private:
 	MIDIApp* app;

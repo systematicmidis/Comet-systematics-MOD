@@ -32,12 +32,12 @@ namespace
 		const char* tooltip, ImVec4& color)
 	{
 		layout.AddFieldWithTooltip(id, label, tooltip, [&color]() {
-			float rgba[4] = { color.x, color.y, color.z, color.w };
-			ImGui::SetNextItemWidth(-1.0f);
-			if (ImGui::ColorEdit4("##color", rgba,
-				ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar))
-				color = ImVec4(rgba[0], rgba[1], rgba[2], rgba[3]);
-		});
+				float rgba[4] = { color.x, color.y, color.z, color.w };
+				ImGui::SetNextItemWidth(-1.0f);
+				if (ImGui::ColorEdit4("##color", rgba,
+					ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar))
+					color = ImVec4(rgba[0], rgba[1], rgba[2], rgba[3]);
+			});
 	}
 }
 
@@ -101,17 +101,19 @@ void SettingsDialog::DrawModTab()
 
 	if (ImGui::BeginChild("##modTabScroll", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None))
 	{
+		ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.counter").c_str());
+		ImGui::Spacing();
 		DrawMultiplierPanel();
 
 		ImGui::Spacing();
 		ImGui::Spacing();
-		ImGui::SeparatorText("Graph overlay");
+		ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.graph").c_str());
 		ImGui::Spacing();
 		DrawGraphPanel();
 
 		ImGui::Spacing();
 		ImGui::Spacing();
-		ImGui::SeparatorText("Counter source");
+		ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.source").c_str());
 		ImGui::Spacing();
 		DrawCounterSourcePanel();
 	}
@@ -140,23 +142,22 @@ void SettingsDialog::DrawMultiplierPanel()
 	const uint64_t melodyClamped = std::min(melody, applied);
 	const uint64_t farmingNotes = applied > melodyClamped ? applied - melodyClamped : 0;
 
-	ImGui::TextWrapped(
-		"The note multiplier inflates the numbers shown by the note counter overlay. "
-		"Actual notes, rendering and audio are left untouched - this is purely cosmetic.");
+	ImGui::TextWrapped("%s", TRANSLATE("dialog.settings.mod.counter.description").c_str());
 	ImGui::Spacing();
-	ImGui::TextDisabled("displayed = (notes - melody) x multiplier + melody");
+	ImGui::TextDisabled("%s", TRANSLATE("dialog.settings.mod.counter.formula").c_str());
 	ImGui::Spacing();
 
 	{
 		ForumLayout layout("##multiplierLayout", 220.0f);
 
-		layout.AddFieldWithTooltip("##enabled", "Enable multiplier",
-			"When disabled, the counter shows the real note, NPS and polyphony values.",
+		layout.AddFieldWithTooltip("##enabled",
+			TRANSLATE("dialog.settings.mod.counter.enabled").c_str(),
+			TRANSLATE("dialog.settings.mod.counter.enabled.tooltip").c_str(),
 			[&]() { ImGui::Checkbox("##multiplierEnabled", &config->multiplier.enabled); });
 
-		layout.AddFieldWithTooltip("##value", "Multiplier",
-			"Decimal factor applied to every note past the melody. Very large values "
-			"(a googol and beyond) are supported.",
+		layout.AddFieldWithTooltip("##value",
+			TRANSLATE("dialog.settings.mod.counter.multiplier").c_str(),
+			TRANSLATE("dialog.settings.mod.counter.multiplier.tooltip").c_str(),
 			[&]() {
 				if (!multiplierInputActive)
 					std::snprintf(multiplierInput, sizeof(multiplierInput), "%s",
@@ -175,9 +176,9 @@ void SettingsDialog::DrawMultiplierPanel()
 				multiplierInputActive = ImGui::IsItemActive();
 			});
 
-		layout.AddFieldWithTooltip("##target", "Target note count",
-			"Type the count you want the counter to reach. The multiplier above is solved "
-			"for the currently loaded MIDI (rounded to the nearest whole factor).",
+		layout.AddFieldWithTooltip("##target",
+			TRANSLATE("dialog.settings.mod.counter.target").c_str(),
+			TRANSLATE("dialog.settings.mod.counter.target.tooltip").c_str(),
 			[&]() {
 				// While the box isn't being edited it mirrors the count the current
 				// multiplier projects, so it doubles as a preview of the counter.
@@ -193,7 +194,8 @@ void SettingsDialog::DrawMultiplierPanel()
 				ImGui::BeginDisabled(farmingNotes == 0);
 
 				ImGui::SetNextItemWidth(-1.0f);
-				if (ImGui::InputTextWithHint("##targetCount", "e.g. 93000000",
+				if (ImGui::InputTextWithHint("##targetCount",
+					TRANSLATE("dialog.settings.mod.counter.target.placeholder").c_str(),
 					multiplierTargetInput, sizeof(multiplierTargetInput),
 					ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_AutoSelectAll))
 				{
@@ -224,20 +226,22 @@ void SettingsDialog::DrawMultiplierPanel()
 						? NoteMultiplier::CountDigits(config, totalNotes, excludedNotes)
 						: std::to_string(totalNotes);
 
-					ImGui::TextDisabled("Multiplier %s  ->  counter reaches %s",
+					ImGui::TextDisabled("%s %s  ->  %s %s",
+						TRANSLATE("dialog.settings.mod.counter.multiplier").c_str(),
 						PrettyDigits(config->multiplier.value).c_str(),
+						TRANSLATE("dialog.settings.mod.counter.reaches").c_str(),
 						PrettyDigits(reaches).c_str());
 				}
 				else if (totalNotes > 0)
 				{
-					ImGui::TextDisabled(
-						"Nothing to multiply: the tracks you kept are all within the melody.");
+					ImGui::TextDisabled("%s",
+						TRANSLATE("dialog.settings.mod.counter.nothing").c_str());
 				}
 			});
 
-		layout.AddFieldWithTooltip("##melody", "Melody notes",
-			"Leading notes that are NOT multiplied. NPS and polyphony also stay realistic "
-			"while these are playing; only the farming notes (total - melody) get multiplied.",
+		layout.AddFieldWithTooltip("##melody",
+			TRANSLATE("dialog.settings.mod.counter.melody").c_str(),
+			TRANSLATE("dialog.settings.mod.counter.melody.tooltip").c_str(),
 			[&]() {
 				int melodyValue = (int)config->multiplier.melodyNotes;
 				ImGui::SetNextItemWidth(-1.0f);
@@ -245,10 +249,9 @@ void SettingsDialog::DrawMultiplierPanel()
 					config->multiplier.melodyNotes = (uint64_t)std::max(0, melodyValue);
 			});
 
-		layout.AddFieldWithTooltip("##threshold", "NPS/Poly boost threshold",
-			"After the melody has finished, only boost NPS and polyphony once they climb "
-			"above this value. 0 = always boost. Notes from unticked tracks are never "
-			"boosted, however high the rates get.",
+		layout.AddFieldWithTooltip("##threshold",
+			TRANSLATE("dialog.settings.mod.counter.threshold").c_str(),
+			TRANSLATE("dialog.settings.mod.counter.threshold.tooltip").c_str(),
 			[&]() {
 				int threshold = (int)config->multiplier.npsPolyBoostThreshold;
 				ImGui::SetNextItemWidth(-1.0f);
@@ -256,29 +259,29 @@ void SettingsDialog::DrawMultiplierPanel()
 					config->multiplier.npsPolyBoostThreshold = (uint64_t)std::max(0, threshold);
 			});
 
-		layout.AddFieldWithTooltip("##multiplyGraph", "Multiply graph",
-			"When on, the Graph overlay's NPS and polyphony lines are inflated by the "
-			"multiplier too, so the graph matches the counter.",
+		layout.AddFieldWithTooltip("##multiplyGraph",
+			TRANSLATE("dialog.settings.mod.counter.multiplygraph").c_str(),
+			TRANSLATE("dialog.settings.mod.counter.multiplygraph.tooltip").c_str(),
 			[&]() { ImGui::Checkbox("##multiplyGraphEnabled", &config->multiplier.multiplyGraph); });
 
-		layout.AddFieldWithTooltip("##randomizePresets", "Randomise presets",
-			"Clicking a preset then hands back a random number of that size instead of a "
-			"round 1 followed by zeros, so the counter reads like a real note count.",
+		layout.AddFieldWithTooltip("##randomizePresets",
+			TRANSLATE("dialog.settings.mod.presets.randomize").c_str(),
+			TRANSLATE("dialog.settings.mod.presets.randomize.tooltip").c_str(),
 			[&]() { ImGui::Checkbox("##randomizePresetValues", &config->multiplier.randomizePresets); });
 	}
 
 	ImGui::Spacing();
-	ImGui::SeparatorText("Presets");
+	ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.presets").c_str());
 
 	{
-		struct Preset { const char* name; std::string digits; bool randomizable; };
+		struct Preset { const char* labelKey; std::string digits; bool randomizable; };
 		static const Preset presets[] = {
-			{ "65,522", std::string("65522"), true },
-			{ "1 million", Pow10Digits(6), true },
-			{ "1 trillion", Pow10Digits(12), true },
-			{ "googol (10^100)", Pow10Digits(100), true },
+			{ nullptr, std::string("65522"), true }, // a plain number needs no translation
+			{ "dialog.settings.mod.presets.million", Pow10Digits(6), true },
+			{ "dialog.settings.mod.presets.trillion", Pow10Digits(12), true },
+			{ "dialog.settings.mod.presets.googol", Pow10Digits(100), true },
 			// Randomising the off switch would defeat the point of it.
-			{ "Disabled (1)", std::string("1"), false },
+			{ "dialog.settings.mod.presets.disabled", std::string("1"), false },
 		};
 
 		for (std::size_t i = 0; i < sizeof(presets) / sizeof(presets[0]); ++i)
@@ -292,7 +295,7 @@ void SettingsDialog::DrawMultiplierPanel()
 				? config->multiplier.value.size() == preset.digits.size()
 				: config->multiplier.value == preset.digits;
 
-			std::string label = preset.name;
+			std::string label = preset.labelKey ? TRANSLATE(preset.labelKey) : "65,522";
 			if (totalNotes > 0)
 			{
 				const std::string shown =
@@ -318,7 +321,7 @@ void SettingsDialog::DrawMultiplierPanel()
 			ImGui::PopID();
 		}
 
-		if (ImGui::SmallButton("Re-roll"))
+		if (ImGui::SmallButton(TRANSLATE("dialog.settings.mod.presets.reroll").c_str()))
 		{
 			// Re-rolling keeps the current size, so the matching preset doesn't have to be
 			// hunted for.
@@ -326,32 +329,35 @@ void SettingsDialog::DrawMultiplierPanel()
 			config->multiplier.enabled = true;
 			multiplierInputActive = false;
 		}
+
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", TRANSLATE("dialog.settings.mod.presets.reroll.tooltip").c_str());
 	}
 
 	ImGui::Spacing();
-	ImGui::SeparatorText("Tracks the multiplier applies to");
+	ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.tracks").c_str());
 
 	if (seq == nullptr || trackTotals.empty())
 	{
-		ImGui::TextDisabled("Load a MIDI to choose which tracks get multiplied.");
+		ImGui::TextDisabled("%s", TRANSLATE("dialog.settings.mod.tracks.loadhint").c_str());
 	}
 	else
 	{
-		ImGui::TextWrapped(
-			"Untick a track and its notes are added back at 1x in every row - notes, NPS and "
-			"polyphony - so a melody or a solo can stay realistic while the rest runs away.");
+		ImGui::TextWrapped("%s", TRANSLATE("dialog.settings.mod.tracks.tooltip").c_str());
 		ImGui::Spacing();
 
 		const std::size_t multipliedTracks = trackTotals.size() -
 			std::min(trackTotals.size(), config->multiplier.unmultipliedTracks.size());
-		ImGui::Text("Multiplied: %zu/%zu tracks", multipliedTracks, trackTotals.size());
+		ImGui::Text("%s: %zu/%zu",
+			TRANSLATE("dialog.settings.mod.tracks.multiplied").c_str(),
+			multipliedTracks, trackTotals.size());
 
-		if (ImGui::SmallButton("Multiply all"))
+		if (ImGui::SmallButton(TRANSLATE("dialog.settings.mod.tracks.all").c_str()))
 			config->multiplier.unmultipliedTracks.clear();
 
 		ImGui::SameLine();
 
-		if (ImGui::SmallButton("Multiply none"))
+		if (ImGui::SmallButton(TRANSLATE("dialog.settings.mod.tracks.none").c_str()))
 		{
 			config->multiplier.unmultipliedTracks.clear();
 			for (std::size_t track = 0; track < trackTotals.size(); track++)
@@ -371,7 +377,8 @@ void SettingsDialog::DrawMultiplierPanel()
 					? seq->noteTrackNames[track]
 					: std::string();
 				if (name.empty())
-					name = "Track " + std::to_string(track + 1);
+					name = TRANSLATE("dialog.settings.mod.track") + " "
+						+ std::to_string(track + 1);
 
 				ImGui::PushID((int)track);
 				if (ImGui::Checkbox("##multiplyTrack", &multiplied))
@@ -380,8 +387,9 @@ void SettingsDialog::DrawMultiplierPanel()
 				ImGui::SameLine();
 				ImGui::Text("%s", name.c_str());
 				ImGui::SameLine();
-				ImGui::TextDisabled("(%s notes)",
-					Utils::FormatWithCommas(trackTotals[track]).c_str());
+				ImGui::TextDisabled("(%s %s)",
+					Utils::FormatWithCommas(trackTotals[track]).c_str(),
+					TRANSLATE("dialog.settings.mod.tracks.notes").c_str());
 				ImGui::PopID();
 			}
 		}
@@ -397,17 +405,24 @@ void SettingsDialog::DrawMultiplierPanel()
 			? NoteMultiplier::CountDigits(config, totalNotes, excludedNotes)
 			: std::to_string(totalNotes);
 
-		ImGui::Text("Loaded MIDI: %s notes", Utils::FormatWithCommas(totalNotes).c_str());
-		ImGui::Text("Counter will show: %s", Utils::FormatWithCommas(digits).c_str());
+		ImGui::Text("%s: %s %s",
+			TRANSLATE("dialog.settings.mod.counter.loaded").c_str(),
+			Utils::FormatWithCommas(totalNotes).c_str(),
+			TRANSLATE("dialog.settings.mod.counter.notes").c_str());
+		ImGui::Text("%s: %s",
+			TRANSLATE("dialog.settings.mod.counter.willshow").c_str(),
+			Utils::FormatWithCommas(digits).c_str());
 		ImGui::TextDisabled("(%s)", Utils::AbbreviateBigNumber(digits).c_str());
 
 		if (excludedNotes > 0)
-			ImGui::TextDisabled("%s of those notes are left out of the multiplier.",
-				Utils::FormatWithCommas(excludedNotes).c_str());
+			ImGui::TextDisabled("%s %s",
+				Utils::FormatWithCommas(excludedNotes).c_str(),
+				TRANSLATE("dialog.settings.mod.counter.left").c_str());
 	}
 	else
 	{
-		ImGui::TextDisabled("Load a MIDI to preview the resulting note count.");
+		ImGui::TextDisabled("%s",
+			TRANSLATE("dialog.settings.mod.counter.loadhint").c_str());
 	}
 }
 
@@ -416,62 +431,69 @@ void SettingsDialog::DrawGraphPanel()
 	MIDIPlayerConfig* config = app->GetConfig();
 	MIDIPlayerConfig::ConfigGraph& graph = config->graph;
 
-	ImGui::TextWrapped(
-		"The Graph overlay plots the same NPS and polyphony numbers the note counter shows, "
-		"on a scrolling panel anchored to the left by default.");
+	ImGui::TextWrapped("%s", TRANSLATE("dialog.settings.mod.graph.description").c_str());
 	ImGui::Spacing();
 
 	ForumLayout layout("##graphLayout", 220.0f);
 
-	layout.AddFieldWithTooltip("##graphEnabled", "Show graph",
-		"Draw the NPS/polyphony graph while the counter is visible.",
+	layout.AddFieldWithTooltip("##graphEnabled",
+		TRANSLATE("dialog.settings.mod.graph.enabled").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.enabled.tooltip").c_str(),
 		[&]() { ImGui::Checkbox("##showGraph", &graph.enabled); });
 
-	layout.AddFieldWithTooltip("##separate", "Separate graphs",
-		"Draw NPS and polyphony as two stacked graphs, each with its own y-axis, instead "
-		"of overlaying both lines on one shared axis.",
+	layout.AddFieldWithTooltip("##separate",
+		TRANSLATE("dialog.settings.mod.graph.separate").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.separate.tooltip").c_str(),
 		[&]() { ImGui::Checkbox("##separateGraphs", &graph.separate); });
 
-	layout.AddFieldWithTooltip("##windowSeconds", "History (seconds)",
-		"Seconds of history kept on screen at once.",
+	layout.AddFieldWithTooltip("##windowSeconds",
+		TRANSLATE("dialog.settings.mod.graph.history").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.history.tooltip").c_str(),
 		[&]() {
 			ImGui::SetNextItemWidth(-1.0f);
 			ImGui::SliderFloat("##graphWindowSeconds", &graph.windowSeconds, 2.0f, 60.0f, "%.1f s");
 		});
 
-	layout.AddFieldWithTooltip("##width", "Width",
-		"Panel width as a fraction of the window.",
+	layout.AddFieldWithTooltip("##width",
+		TRANSLATE("dialog.settings.mod.graph.width").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.width.tooltip").c_str(),
 		[&]() {
 			ImGui::SetNextItemWidth(-1.0f);
 			ImGui::SliderFloat("##graphWidthFraction", &graph.widthFraction, 0.1f, 0.9f, "%.0f%%");
 		});
 
-	layout.AddFieldWithTooltip("##height", "Height",
-		"Panel height as a fraction of the window.",
+	layout.AddFieldWithTooltip("##height",
+		TRANSLATE("dialog.settings.mod.graph.height").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.height.tooltip").c_str(),
 		[&]() {
 			ImGui::SetNextItemWidth(-1.0f);
 			ImGui::SliderFloat("##graphHeightFraction", &graph.heightFraction, 0.1f, 0.9f, "%.0f%%");
 		});
 
-	layout.AddFieldWithTooltip("##alignment", "Alignment",
-		"Which edge the graph is anchored to.",
+	layout.AddFieldWithTooltip("##alignment",
+		TRANSLATE("dialog.settings.mod.graph.alignment").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.alignment.tooltip").c_str(),
 		[&]() {
-			const char* names[] = { "Top left", "Top center", "Top right" };
+			const std::string names[] = {
+				TRANSLATE("dialog.settings.mod.graph.alignment.0"),
+				TRANSLATE("dialog.settings.mod.graph.alignment.1"),
+				TRANSLATE("dialog.settings.mod.graph.alignment.2"),
+			};
 			ImGui::SetNextItemWidth(-1.0f);
-			if (ImGui::BeginCombo("##graphAlignment", names[(int)graph.alignment]))
+			if (ImGui::BeginCombo("##graphAlignment", names[(int)graph.alignment].c_str()))
 			{
 				for (int i = 0; i < 3; i++)
 				{
-					if (ImGui::Selectable(names[i], (int)graph.alignment == i))
+					if (ImGui::Selectable(names[i].c_str(), (int)graph.alignment == i))
 						graph.alignment = (NoteCounterAlignment)i;
 				}
 				ImGui::EndCombo();
 			}
 		});
 
-	layout.AddFieldWithTooltip("##zoomOut", "Zoom-out span",
-		"How long the y-axis spends zooming back out when a peak scrolls off the left "
-		"edge: the low end for a short graph, the high end for a tall one.",
+	layout.AddFieldWithTooltip("##zoomOut",
+		TRANSLATE("dialog.settings.mod.graph.zoomout").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.zoomout.tooltip").c_str(),
 		[&]() {
 			ImGui::SetNextItemWidth(-1.0f);
 			ImGui::SliderFloat("##zoomOutMin", &graph.zoomOutMinSeconds, 0.1f, 5.0f, "%.1f s");
@@ -479,10 +501,12 @@ void SettingsDialog::DrawGraphPanel()
 			ImGui::SliderFloat("##zoomOutMax", &graph.zoomOutMaxSeconds, 0.1f, 10.0f, "%.1f s");
 		});
 
-	DrawColorField(layout, "##npsColor", "NPS colour", "Colour of the NPS line.",
-		graph.npsColor);
-	DrawColorField(layout, "##polyColor", "Polyphony colour", "Colour of the polyphony line.",
-		graph.polyColor);
+	DrawColorField(layout, "##npsColor",
+		TRANSLATE("dialog.settings.mod.graph.npscolor").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.npscolor.tooltip").c_str(), graph.npsColor);
+	DrawColorField(layout, "##polyColor",
+		TRANSLATE("dialog.settings.mod.graph.polycolor").c_str(),
+		TRANSLATE("dialog.settings.mod.graph.polycolor.tooltip").c_str(), graph.polyColor);
 }
 
 void SettingsDialog::DrawCounterSourcePanel()
@@ -490,9 +514,7 @@ void SettingsDialog::DrawCounterSourcePanel()
 	MIDIPlayerConfig* config = app->GetConfig();
 	const CJCMCGChart* chart = app->GetCounterChart();
 
-	ImGui::TextWrapped(
-		"An optional .CJCMCG chart can drive the note counter and the graph instead of the "
-		"MIDI's own notes. The MIDI keeps being drawn and played.");
+	ImGui::TextWrapped("%s", TRANSLATE("dialog.settings.mod.source.description").c_str());
 	ImGui::Spacing();
 
 	std::string path = app->GetCounterSourcePath();
@@ -500,13 +522,13 @@ void SettingsDialog::DrawCounterSourcePanel()
 		path = config->midi.cjcmcgPath;
 
 	if (path.empty())
-		ImGui::TextDisabled("(none - the counter follows the MIDI)");
+		ImGui::TextDisabled("%s", TRANSLATE("dialog.settings.mod.source.none").c_str());
 	else
 		ImGui::TextWrapped("%s", path.c_str());
 
 	ImGui::Spacing();
 
-	if (ImGui::Button("Browse..."))
+	if (ImGui::Button(TRANSLATE("dialog.settings.mod.source.browse").c_str()))
 	{
 		std::string chosen;
 		if (Utils::ChooseFile(chosen, "cjcmcg"))
@@ -518,7 +540,7 @@ void SettingsDialog::DrawCounterSourcePanel()
 
 	ImGui::SameLine();
 	ImGui::BeginDisabled(path.empty());
-	if (ImGui::Button("Clear"))
+	if (ImGui::Button(TRANSLATE("dialog.settings.mod.source.clear").c_str()))
 	{
 		app->ClearCounterSource();
 		config->midi.cjcmcgPath.clear();
@@ -527,7 +549,7 @@ void SettingsDialog::DrawCounterSourcePanel()
 
 	ImGui::SameLine();
 	ImGui::BeginDisabled(config->midi.cjcmcgPath.empty() || chart != nullptr);
-	if (ImGui::Button("Load"))
+	if (ImGui::Button(TRANSLATE("dialog.settings.mod.source.load").c_str()))
 	{
 		if (!app->LoadCounterSource(config->midi.cjcmcgPath.c_str()))
 			config->midi.cjcmcgPath.clear();
@@ -539,11 +561,14 @@ void SettingsDialog::DrawCounterSourcePanel()
 		ImGui::Spacing();
 		ImGui::Separator();
 		ImGui::Spacing();
-		ImGui::Text("Notes in the chart: %s",
+		ImGui::Text("%s: %s",
+			TRANSLATE("dialog.settings.mod.source.notes").c_str(),
 			Utils::FormatWithCommas(chart->totalNotes).c_str());
-		ImGui::Text("Ticks: %s",
+		ImGui::Text("%s: %s",
+			TRANSLATE("dialog.settings.mod.source.ticks").c_str(),
 			Utils::FormatWithCommas((unsigned long long)chart->tickCount).c_str());
-		ImGui::Text("Length: %s",
+		ImGui::Text("%s: %s",
+			TRANSLATE("dialog.settings.mod.source.length").c_str(),
 			Utils::FormatDuration2(chart->LengthSeconds() * 1000.0).c_str());
 	}
 }

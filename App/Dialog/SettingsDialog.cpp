@@ -82,6 +82,22 @@ SettingsDialog::SettingsDialog(MIDIApp* app)
 	: Dialog("settingsDialog", app->GetLocalization()), app(app)
 { }
 
+void SettingsDialog::OnOpen()
+{
+	if (window == nullptr)
+		return;
+
+	// Dialog::Open installs a handler that only drops the window pointer, and the window is
+	// destroyed when the user closes it - this dialog object stays alive. Chain onto it so every
+	// way out of the window (Apply & Close, the close button, Esc, the window system shutting
+	// down) writes config.yml, instead of only the Apply button doing it.
+	window->SetOnClosed([this]()
+	{
+		app->SaveSettings();
+		window = nullptr;
+	});
+}
+
 void SettingsDialog::DrawContent()
 {
 	// live-update the title (this was an issue with imgui modal dialogs
@@ -139,7 +155,7 @@ void SettingsDialog::DrawContent()
 
 			{
 				IDScope id("mod");
-				if (ImGui::BeginTabItem("MOD"))
+				if (ImGui::BeginTabItem(TRANSLATE("dialog.settings.mod").c_str()))
 				{
 					DrawModTab();
 
