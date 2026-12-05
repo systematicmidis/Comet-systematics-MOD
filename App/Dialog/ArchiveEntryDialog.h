@@ -18,17 +18,13 @@ public:
 	const char* GetTitle() override { return "Choose a MIDI in the archive"; }
 	void DrawContent() override;
 	ImVec2 GetInitialSize() override { return ImVec2(620.0f, 430.0f); }
-	ImGuiWindowFlags GetWindowFlags() override
-	{
-		return ImGuiWindowFlags_NoSavedSettings;
-	}
 
 	void Open(const std::string& archivePath, const std::vector<ArchiveLoader::EntryInfo>& entries)
 	{
 		this->archivePath = archivePath;
 		this->entries = entries;
 		selected = 0;
-		openRequest = true;
+		Dialog::Open();
 	}
 
 private:

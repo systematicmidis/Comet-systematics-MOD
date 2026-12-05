@@ -102,7 +102,7 @@ int main(int argc, char** argv)
 		versionSuffix = "-Beta";
 	}
 
-	MainWindow mainWindow((std::string("Comet v")+cometVersion+versionSuffix).c_str());
+	MainWindow mainWindow((std::string("Comet Systematics MOD v")+cometVersion+versionSuffix).c_str());
 
 	if (!startupMIDI.empty())
 		mainWindow.LoadMIDIFile(startupMIDI, std::string());

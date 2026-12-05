@@ -43,8 +43,7 @@ namespace ThemePresets
 	}
 
 	// Sampled from Synthesia 10's chrome. Crystal Blue is the light blue variant used on a light
-	// Comet theme; Synthesia Classic is its charcoal variant. The accent colours are the same ones
-	// the opening banner's Synthesia title bar uses, so the chrome and the banner agree.
+	// Comet theme; Synthesia Classic is its charcoal variant.
 	ThemeColors SynthesiaRemastered(bool dark)
 	{
 		ThemeColors colors;
@@ -124,6 +123,24 @@ void CometDefaultThemes::InitializeDefaultThemes()
 
     DefaultThemesList.push_back(DefaultLightMode);
     DefaultThemesList.push_back(DefaultDarkMode);
+
+    // The SYSTEMATICS MOD pair: Comet's layout with the mod's red accent instead of the blue.
+    auto systematicsLight = std::make_shared<AppTheme>(*DefaultLightMode);
+    systematicsLight->info.name = "Comet Systematics (light)";
+    systematicsLight->info.author = "SYSTEMATICS MOD";
+    systematicsLight->info.description = "Comet light mode with the SYSTEMATICS red accent.";
+    systematicsLight->colors.accent = ImVec4(0.72f, 0.16f, 0.16f, 1.00f);
+    systematicsLight->colors.accentActive = ImVec4(0.90f, 0.24f, 0.24f, 1.00f);
+
+    auto systematicsDark = std::make_shared<AppTheme>(*DefaultDarkMode);
+    systematicsDark->info.name = "Comet Systematics (dark)";
+    systematicsDark->info.author = "SYSTEMATICS MOD";
+    systematicsDark->info.description = "Comet dark mode with the SYSTEMATICS red accent.";
+    systematicsDark->colors.accent = ImVec4(0.78f, 0.20f, 0.20f, 1.00f);
+    systematicsDark->colors.accentActive = ImVec4(0.94f, 0.30f, 0.30f, 1.00f);
+
+    DefaultThemesList.push_back(systematicsLight);
+    DefaultThemesList.push_back(systematicsDark);
 }
 
 void AppTheme::ApplyTheme()

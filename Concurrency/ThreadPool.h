@@ -2,6 +2,8 @@
 
 #include <thread>
 #include <functional>
+#include <future>
+#include <memory>
 #include <vector>
 #include <queue>
 #include <mutex>
@@ -15,6 +17,11 @@ public:
 
 	void SubmitJob(std::function<void()> job);
 	void WaitForAllJobs();
+
+	// Hands back a future you can wait on, so several chunks can run at once and still be
+	// joined individually (the note index uses this to build every key in parallel).
+	std::future<void> SubmitJobWithFuture(std::function<void()> job);
+	size_t WorkerCount() const { return workers.size(); }
 
 private:
 	void WorkerLoop();

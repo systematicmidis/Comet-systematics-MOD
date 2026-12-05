@@ -106,6 +106,16 @@ void GPUImage::DeleteTexture()
 		glDeleteTextures(1, &texture);
 }
 
+void GPUImage::SetLinearFiltering()
+{
+	if (texture == 0) return;
+
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void GPUImage::Bind(GLuint slot)
 {
 	glActiveTexture(GL_TEXTURE0 + slot);

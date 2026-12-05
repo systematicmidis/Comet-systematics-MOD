@@ -7,7 +7,7 @@ void MIDIRendererSheetMusic::Initialize()
 	AbstractMIDIRenderer::Initialize();
 }
 
-void MIDIRendererSheetMusic::LoadSequence(std::shared_ptr<MIDISequence> sequence)
+void MIDIRendererSheetMusic::LoadSequence(MIDISequence* sequence)
 {
 	AbstractMIDIRenderer::LoadSequence(sequence);
 }

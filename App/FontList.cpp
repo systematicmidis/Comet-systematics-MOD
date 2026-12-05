@@ -46,6 +46,10 @@ void FontList::ReloadList()
 		std::string ext = entry.path().extension().string();
 		if (ext != ".ttf" && ext != ".otf") continue;
 
+		// i18n.*.ttf are the translated-glyph fonts loaded by App/Fonts.cpp; they are not
+		// user-selectable fonts and must not appear in the font list.
+		if (entry.path().stem().string().starts_with("i18n.")) continue;
+
 		FontEntry fontEntry;
 		fontEntry.name = entry.path().stem().string();
 		fontEntry.path = entry.path().string();

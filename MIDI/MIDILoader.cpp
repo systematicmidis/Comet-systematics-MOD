@@ -460,7 +460,7 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 				{
 					if (p >= end) break;
 					++p; // velocity, ignored
-					if (data1 >= MIDI_KEYS) continue; // disregard of notes above key 127
+					if (data1 >= MIDI_KEYS) continue; // disregard keys past the 0-255 display range
 
 					auto& un = unendedNotes[((size_t)data1 << 4) | (size_t)channel];
 					if (!un.empty())
@@ -479,7 +479,7 @@ AbstractMIDILoader::ParsedTrack MIDILoader::LoadTrack(std::shared_ptr<InputStrea
 						if (p >= end) break;
 						uint8_t vel = *p++;
 
-						if (data1 >= MIDI_KEYS) continue; // disregard of notes above key 127
+						if (data1 >= MIDI_KEYS) continue; // disregard keys past the 0-255 display range
 						
 						auto& un = unendedNotes[((size_t)data1 << 4) | (size_t)channel];
 

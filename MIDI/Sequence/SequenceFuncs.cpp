@@ -173,7 +173,7 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
     constexpr size_t MIN_WINDOWS = 64;
     const uint64_t tickSpan = (uint64_t)maxTick + 1;
     size_t windowCount = MIN_WINDOWS;
-    while (windowCount < (1u << 14) && tickSpan / windowCount > (4u << 20))
+    while (windowCount < (1u << 12) && tickSpan / windowCount > (4u << 20))
         windowCount *= 2;
 
     const uint64_t windowTicks = std::max<uint64_t>(1,
@@ -290,6 +290,13 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
 
     // Sort each window by tick with a local histogram. The bins cover only this window's tick
     // range, so they stay cache-resident even though the whole file spans a million ticks.
+    struct SortNote
+    {
+        uint32_t tick;
+        uint32_t gate;
+        uint32_t packed;
+    };
+
     std::atomic<size_t> nextBucket{ 0 };
     auto sortWorker = [&]()
         {
@@ -297,6 +304,7 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
             std::vector<uint32_t> tmpTick;
             std::vector<uint32_t> tmpGate;
             std::vector<uint32_t> tmpPacked;
+            std::vector<SortNote> sortNotes;
 
             size_t bucket;
             while ((bucket = nextBucket.fetch_add(1, std::memory_order_relaxed)) < bucketCount)
@@ -305,46 +313,80 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
                 if (count < 2) continue;
 
                 const size_t key = bucket / windowCount;
-                const size_t w = bucket % windowCount;
                 const size_t start = offsets[bucket];
-                const uint64_t base = windowTicks * w;
-                const size_t bins = (size_t)std::min<uint64_t>(windowTicks, tickSpan - base);
-                if (bins == 0) continue;
 
                 NoteSequence& notes = result[key];
-                histogram.assign(bins, 0);
 
-                for (size_t i = 0; i < count; i++)
-                {
-                    const size_t bin = (size_t)((uint64_t)notes.tick[start + i] - base);
-                    histogram[bin < bins ? bin : bins - 1]++;
-                }
-
-                uint32_t running = 0;
-                for (uint32_t& n : histogram)
-                {
-                    const uint32_t c = n;
-                    n = running;
-                    running += c;
-                }
-
-                tmpTick.resize(count);
-                tmpGate.resize(count);
-                tmpPacked.resize(count);
-
+                // A window can span millions of ticks, so zeroing a histogram over the whole
+                // window is wasteful when a bucket holds only a few notes. Thousands of such
+                // buckets (one per key per window) made the per-key store take minutes on files
+                // with many tracks. The histogram now covers the bucket's own tick range and is
+                // only used when that range is dense enough to pay for it; sparse buckets are
+                // sorted directly. Both paths preserve the scatter order for equal ticks.
+                uint32_t minTick = UINT32_MAX;
+                uint32_t maxTickInBucket = 0;
                 for (size_t i = 0; i < count; i++)
                 {
                     const uint32_t tick = notes.tick[start + i];
-                    const size_t bin = (size_t)((uint64_t)tick - base);
-                    const size_t pos = histogram[bin < bins ? bin : bins - 1]++;
-                    tmpTick[pos] = tick;
-                    tmpGate[pos] = notes.gate[start + i];
-                    tmpPacked[pos] = notes.packed[start + i];
+                    if (tick < minTick) minTick = tick;
+                    if (tick > maxTickInBucket) maxTickInBucket = tick;
                 }
 
-                std::copy(tmpTick.begin(), tmpTick.end(), notes.tick.begin() + start);
-                std::copy(tmpGate.begin(), tmpGate.end(), notes.gate.begin() + start);
-                std::copy(tmpPacked.begin(), tmpPacked.end(), notes.packed.begin() + start);
+                const uint64_t span = (uint64_t)maxTickInBucket - minTick + 1;
+                constexpr uint64_t MAX_HISTOGRAM_BINS = 1u << 22;
+
+                if (count >= 32 && span <= (uint64_t)count * 8 && span <= MAX_HISTOGRAM_BINS)
+                {
+                    histogram.assign((size_t)span, 0);
+
+                    for (size_t i = 0; i < count; i++)
+                    {
+                        const uint32_t tick = notes.tick[start + i];
+                        ++histogram[(size_t)((uint64_t)tick - minTick)];
+                    }
+
+                    uint32_t running = 0;
+                    for (uint32_t& n : histogram)
+                    {
+                        const uint32_t c = n;
+                        n = running;
+                        running += c;
+                    }
+
+                    tmpTick.resize(count);
+                    tmpGate.resize(count);
+                    tmpPacked.resize(count);
+
+                    for (size_t i = 0; i < count; i++)
+                    {
+                        const uint32_t tick = notes.tick[start + i];
+                        const size_t bin = (size_t)((uint64_t)tick - minTick);
+                        const size_t pos = histogram[bin]++;
+                        tmpTick[pos] = tick;
+                        tmpGate[pos] = notes.gate[start + i];
+                        tmpPacked[pos] = notes.packed[start + i];
+                    }
+
+                    std::copy(tmpTick.begin(), tmpTick.end(), notes.tick.begin() + start);
+                    std::copy(tmpGate.begin(), tmpGate.end(), notes.gate.begin() + start);
+                    std::copy(tmpPacked.begin(), tmpPacked.end(), notes.packed.begin() + start);
+                }
+                else
+                {
+                    sortNotes.resize(count);
+                    for (size_t i = 0; i < count; i++)
+                        sortNotes[i] = { notes.tick[start + i], notes.gate[start + i], notes.packed[start + i] };
+
+                    std::stable_sort(sortNotes.begin(), sortNotes.end(),
+                        [](const SortNote& a, const SortNote& b) { return a.tick < b.tick; });
+
+                    for (size_t i = 0; i < count; i++)
+                    {
+                        notes.tick[start + i] = sortNotes[i].tick;
+                        notes.gate[start + i] = sortNotes[i].gate;
+                        notes.packed[start + i] = sortNotes[i].packed;
+                    }
+                }
             }
         };
 

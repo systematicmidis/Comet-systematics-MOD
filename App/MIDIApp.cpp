@@ -1,5 +1,6 @@
 #include "MIDIApp.h"
 #include "MainWindow.h"
+#include "../Comet.h"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <iostream>
@@ -37,7 +38,6 @@
 #include "App/UI/NavigationBar.h"
 #include "../Render/RenderView.h"
 #include "Render/NoteCounter/NoteCounterRenderer.h"
-#include "Render/NoteCounter/BannerRenderer.h"
 #include "Render/NoteCounter/StatsOverlayRenderer.h"
 #include "Render/NoteCounter/GraphOverlayRenderer.h"
 #include "Render/ScoreOverlay.h"
@@ -55,17 +55,19 @@
 #include <nlohmann/json.hpp>
 #include "FontList.h"
 #include "Localization/Localization.h"
+#include "IntroWatermark.h"
+#include "stb_image.h"
 
 namespace
 {
 	// The Synthesia reference shows its intro bar at 0.72 s and the first note at 6.13 s, so the
-	// MIDI needs 5.4 s of lead-in once the render starts at the bar. UMP's card ends exactly when
-	// its MIDI starts, so UMP keeps the default 3.0 s delay.
+	// Synthesia needs 5.4 s of lead-in once the render starts at the bar, so the intro card is
+	// long gone before the first note reaches the keys.
 	constexpr double SYNTHESIA_MIDI_START_DELAY_SECONDS = 5.4;
 
 	// Reference: Synthesia's first note enters the top of the falling area at 3.617 s and its key
 	// is pressed at 6.20 s, a 2.58 s fall. The bar appears at 0.80 s, so relative to the bar the
-	// note appears at 2.82 s. Comet's banner starts at 0 and its MIDI starts at 5.4 s, so the
+	// note appears at 2.82 s. The intro card starts at 0 and the MIDI starts at 5.4 s, so the
 	// same fall lead puts the first note at 2.82 s while keeping the hit at 5.4 s.
 	constexpr double SYNTHESIA_NOTE_FALL_LEAD_SECONDS = 2.58;
 
@@ -98,6 +100,7 @@ namespace
 		settings["midi"]["multithreaded"] = cfg.midi.multithreadedLoading;
 		settings["midi"]["timeBased"] = cfg.midi.timeBasedLoading;
 		settings["midi"]["deduplicateLayers"] = cfg.midi.deduplicateLayers;
+		settings["midi"]["playSpeed"] = cfg.midi.playSpeed;
 		settings["midi"]["loadNotesOnly"] = cfg.midi.loadNotesOnly;
 		settings["midi"]["cjcmcgPath"] = cfg.midi.cjcmcgPath;
 
@@ -148,6 +151,7 @@ MIDIApp::MIDIApp(MainWindow* mainWindow)
 
 	renderView = std::make_shared<RenderView>();
 	timer = std::make_shared<MIDITimer>();
+	timer->ChangeSpeed(config.midi.playSpeed);
 	navigationBar = std::make_unique<NavigationBar>(this, renderView.get());
 
 	noteCounterInfo = std::make_shared<NoteCounterInfo>();
@@ -155,7 +159,6 @@ MIDIApp::MIDIApp(MainWindow* mainWindow)
 	// initialize overlays
 	overlays.emplace_back(std::make_unique<NoteCounterRenderer>(noteCounterInfo, this));
 	overlays.emplace_back(std::make_unique<StatsOverlayRenderer>(this));
-	bannerRenderer = std::make_unique<BannerRenderer>(this);
 	scoreOverlay = std::make_unique<ScoreOverlay>(this);
 	overlays.emplace_back(std::make_unique<GraphOverlayRenderer>(this));
 	Models::LoadModels();
@@ -169,6 +172,11 @@ MIDIApp::MIDIApp(MainWindow* mainWindow)
 
 MIDIApp::~MIDIApp()
 {
+	// Stop the timer and drop the audio engines' lookahead queue before the audio settings (and
+	// the engines themselves) are torn down, so no note keeps sounding after the window closes.
+	if (timer) timer->Pause();
+	if (midiAudio) midiAudio->Reset();
+
 	SaveSettings();
 	Models::UnloadModels();
 }
@@ -397,6 +405,7 @@ void MIDIApp::UnloadMIDI()
 	timer->Pause();
 	midiAudio->Reset();
 	renderer->UnloadSequence();
+	loadedSequence.reset();
 	hasSequence = false;
 	currentMidiPath.clear();
 	mainWindow->SetTitleInfo();
@@ -411,6 +420,7 @@ void MIDIApp::UpdatePendingSequence()
 
 	std::shared_ptr<MIDISequence> seq = pendingSeq;
 	pendingSeq.reset();
+	loadedSequence = seq;
 
 	// A packed sequence only has the tick-ordered track store, so a renderer that needs per-key
 	// lists cannot draw it yet. Keep the user's renderer and build that store on a worker instead
@@ -423,7 +433,7 @@ void MIDIApp::UpdatePendingSequence()
 	if (deferredLoad)
 		DeferPendingSequenceRenderer(seq);
 	else
-		renderer->LoadSequence(seq);
+		renderer->LoadSequence(seq.get());
 	navigationBar->SetMIDILengthFromSeq(*seq.get());
 	noteCounterInfo->ppq.value = seq->resolution;
 	hasSequence = true;
@@ -444,6 +454,9 @@ void MIDIApp::UpdatePendingSequence()
 	}
 	mainWindow->SetTitleInfo(pendingTitle);
 
+	// kick off the "Now playing" card
+	previewIntroStart = Utils::GetCurrTime<std::chrono::microseconds>() / 1000000.0;
+
 	// A crash while this file is open is much easier to reproduce with its details on the report.
 	CrashReporter::MidiInfo info;
 	info.path = pendingPath;
@@ -459,10 +472,87 @@ void MIDIApp::UpdatePendingSequence()
 	UpdateCrashRuntimeFlags();
 }
 
+void MIDIApp::DrawIntroWatermark()
+{
+	introBlurH = 0.f;
+	if (!hasSequence) return;
+	// skip if no watermark
+	if (rendering && !currentRenderSettings.showWatermark) return;
+
+	Localization* localization = GetLocalization();
+
+	const ImGuiIO& io = ImGui::GetIO();
+	const int w = (int)io.DisplaySize.x;
+	const int h = (int)io.DisplaySize.y;
+
+	if (config.introCard.artworkPath != introArtPath)
+		LoadIntroArtwork();
+
+	// Renders time the card from the exported frame; the preview times it from the load.
+	float t;
+	std::string label;
+	if (rendering)
+	{
+		// A range export is an excerpt, so a card over its first notes would just be in the way.
+		if (currentRenderSettings.renderRange) return;
+		if (!config.introCard.enabled) return;
+		t = (float)std::max(currentFrame, 0) / (float)currentRenderSettings.fps;
+		label = TRANSLATE("watermark.rendered") + std::string(" v") + COMET_VERSION;
+	}
+	else
+	{
+		if (!config.introCard.enabled || !config.introCard.showInPreview) return;
+		if (previewIntroStart < 0.0) return;
+		double now = Utils::GetCurrTime<std::chrono::microseconds>() / 1000000.0;
+		t = (float)(now - previewIntroStart);
+		label = TRANSLATE("watermark.playing");
+	}
+
+	// The card has to be gone by the time the first note lands, so its timeline is squeezed
+	// into the renderer's pre-roll instead of always running for the nominal duration.
+	const double preroll = rendering
+		? (double)currentRenderSettings.midiStartDelay
+		: GetPreviewPrerollSeconds();
+	const float cardEnd = std::min(config.introCard.duration, (float)preroll);
+	if (cardEnd <= 0.05f)
+	{
+		if (!rendering) previewIntroStart = -1.0;
+		return;
+	}
+
+	const float cardTime = t * (IntroWatermark::Duration / cardEnd);
+	if (cardTime > IntroWatermark::Duration)
+	{
+		if (!rendering) previewIntroStart = -1.0;
+		return;
+	}
+
+	const ImU32 accent = Utils::PackRGBA(config.introCard.accent.x, config.introCard.accent.y,
+		config.introCard.accent.z, 1.0f, Utils::ABGR);
+
+	const IntroWatermark::Band band = IntroWatermark::Draw(pendingTitle, cardTime, label, w, h,
+		(ImTextureID)(uintptr_t)introLogoTex, accent, (ImTextureID)(uintptr_t)introArtTex);
+
+	if (band.active && h > 0)
+	{
+		introBlurY = 1.0f - band.y1 / (float)h;
+		introBlurH = (band.y1 - band.y0) / (float)h;
+	}
+}
+
 template <typename T>
 void MIDIApp::SetRenderer()
 {
 	static_assert(std::is_base_of_v<AbstractMIDIRenderer, T>, "T must derive from AbstractMIDIRenderer");
+
+	// Renderers create GL objects, so the switch has to happen on the main window's context.
+	// A settings dialog lives in its own native window now; defer until the main loop is current.
+	GLFWwindow* mainHandle = mainWindow ? mainWindow->GetInternalWindow() : nullptr;
+	if (mainHandle && glfwGetCurrentContext() != mainHandle)
+	{
+		deferredRendererSwitch = [this]() { SetRenderer<T>(); };
+		return;
+	}
 
 	// A new renderer choice supersedes a conversion that was waiting for the previous one.
 	// Save the outgoing choice against the current file before replacing it.
@@ -491,7 +581,8 @@ void MIDIApp::SetRenderer()
 
 	// get renderer's sequence so the new one can automatically load it
 	std::shared_ptr<MIDISequence> seq;
-	if (this->renderer) seq = GetRenderer()->GetSequence();
+	// The renderer keeps only a raw sequence pointer, so alias it without taking ownership.
+	if (this->renderer) seq = std::shared_ptr<MIDISequence>(GetRenderer()->GetSequence(), [](MIDISequence*) {});
 	if (seq == nullptr) seq = deferredSequence;
 
 	auto newRenderer = std::make_unique<T>(this);
@@ -518,8 +609,17 @@ void MIDIApp::SetRenderer()
 		return;
 	}
 
+	// Carry the per-key index over so switching renderers doesn't rebuild it from millions of
+	// notes.
+	std::unique_ptr<KeyNoteIndexData> keyIndex =
+		this->renderer ? this->renderer->TakeKeyIndexData() : nullptr;
+
 	this->renderer = std::move(newRenderer);
-	if (seq != nullptr) this->renderer->LoadSequence(seq);
+	if (seq != nullptr)
+	{
+		if (keyIndex) this->renderer->SetKeyIndexData(std::move(keyIndex));
+		this->renderer->LoadSequence(seq.get());
+	}
 
 	if (resumeDeferredPlayback)
 	{
@@ -643,11 +743,18 @@ void MIDIApp::FinishPendingRenderer()
 	}
 
 	auto seq = pendingRendererSequence;
+	loadedSequence = seq;
+
+	// Carry the per-key index over so installing the new renderer doesn't rebuild it.
+	std::unique_ptr<KeyNoteIndexData> keyIndex =
+		this->renderer ? this->renderer->TakeKeyIndexData() : nullptr;
+
 	this->renderer = std::move(pendingRenderer);
 	this->pendingRendererSequence.reset();
 	if (!this->renderer) return;
 
-	this->renderer->LoadSequence(seq);
+	if (keyIndex) this->renderer->SetKeyIndexData(std::move(keyIndex));
+	this->renderer->LoadSequence(seq.get());
 
 	if (blurredQuadRenderer)
 		blurredQuadRenderer->SetSceneTexture(this->renderer->GetSceneTexture());
@@ -672,6 +779,15 @@ void MIDIApp::FinishPendingRenderer()
 		timer->ClearFlags();
 		timer->Start(GetPreviewStartTime());
 	}
+}
+
+void MIDIApp::ApplyPendingRenderer()
+{
+	if (!deferredRendererSwitch) return;
+
+	auto fn = std::move(deferredRendererSwitch);
+	deferredRendererSwitch = nullptr;
+	fn();
 }
 
 template void MIDIApp::SetRenderer<MIDIRendererPFA>();
@@ -760,6 +876,85 @@ void MIDIApp::LoadResources()
 	midiAudio = std::make_unique<MIDIAudio>();
 	midiAudio->LoadSettings(config.audioSettings);
 	midiAudio->GetCurrentEngine()->Initialize();
+
+	LoadIntroLogo();
+}
+
+void MIDIApp::LoadIntroArtwork()
+{
+	if (introArtTex != 0)
+	{
+		glDeleteTextures(1, &introArtTex);
+		introArtTex = 0;
+	}
+
+	introArtPath = config.introCard.artworkPath;
+	if (introArtPath.empty()) return;
+
+	int w = 0, h = 0, channels = 0;
+	unsigned char* px = stbi_load(introArtPath.c_str(), &w, &h, &channels, 4);
+	if (!px)
+	{
+		std::cout << "Failed to load intro artwork: " << introArtPath << std::endl;
+		return;
+	}
+
+	GLuint tex = 0;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	stbi_image_free(px);
+
+	introArtTex = tex;
+}
+
+void MIDIApp::TrackFrameTime(float dt)
+{
+	if (dt <= 0.0f || dt > 1.0f) return;
+
+	frameTimes[frameTimeNext] = dt;
+	frameTimeNext = (frameTimeNext + 1) % frameTimes.size();
+	if (frameTimeCount < frameTimes.size()) frameTimeCount++;
+}
+
+double MIDIApp::GetFrameTimeP95Ms() const
+{
+	if (frameTimeCount == 0) return 0.0;
+
+	std::array<float, 240> sorted = frameTimes;
+	std::sort(sorted.begin(), sorted.begin() + frameTimeCount);
+	const size_t last = frameTimeCount - 1;
+	const size_t target = (size_t)std::ceil((double)frameTimeCount * 0.95);
+	const size_t idx = std::min(last, target > 0 ? target - 1 : 0);
+	return (double)sorted[idx] * 1000.0;
+}
+
+void MIDIApp::LoadIntroLogo()
+{
+	int w = 0, h = 0, channels = 0;
+	unsigned char* px = stbi_load("./assets/icons/icon512.png", &w, &h, &channels, 4);
+	if (!px)
+	{
+		std::cout << "Failed to load intro logo." << std::endl;
+		return;
+	}
+
+	GLuint tex = 0;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	glGenerateMipmap(GL_TEXTURE_2D);
+	stbi_image_free(px);
+
+	introLogoTex = tex;
 }
 
 void MIDIApp::BuildFontAtlas()
@@ -782,7 +977,7 @@ MIDISequence* MIDIApp::GetRendererSequence()
 {
 	AbstractMIDIRenderer* renderer = GetRenderer();
 	if (!renderer) return nullptr;
-	return renderer->GetSequence().get();
+	return renderer->GetSequence();
 }
 
 void MIDIApp::Update()
@@ -818,7 +1013,11 @@ void MIDIApp::Update()
 		double time = Utils::GetCurrTime<std::chrono::microseconds>() / 1000000.0;
 		// Measured start-to-start. Using the time after the render made the counter report
 		// 1 / (frame interval + render time), which read as roughly half the real rate.
-		if (time > lastFrameTime) fps = 1.0 / (time - lastFrameTime);
+		if (time > lastFrameTime)
+		{
+			fps = 1.0 / (time - lastFrameTime);
+			TrackFrameTime((float)(time - lastFrameTime));
+		}
 		renderer->Render(time - lastFrameTime);
 		UpdateNoteCounterInfo();
 		lastFrameTime = time;
@@ -868,9 +1067,9 @@ void MIDIApp::Update()
 	// on, so nothing dark is left sitting on top of the notation.
 	if (scoreOverlay) scoreOverlay->Render();
 
-	// The opening banner draws after the overlays. It uses ImGui's background list, so menus and
-	// dialogs still render above it.
-	bannerRenderer->Render();
+	// frosted band behind the intro card (ImGui draws the card itself on top later)
+	if (introBlurH > 0.f)
+		blurredQuadRenderer->Render({ glm::vec3(0.0f, introBlurY, 0.0f), glm::vec2(1.0f, introBlurH) });
 
 	renderFramebuffer->Unbind();
 
@@ -1008,7 +1207,7 @@ void MIDIApp::RegisterInput(InputState& inputState)
 			if (IsRendering()) return;
 			// VERY hacky, lmfao
 			MIDISequence* seq = nullptr;
-			if (this->renderer) seq = GetRenderer()->GetSequence().get();
+			if (this->renderer) seq = GetRenderer()->GetSequence();
 			if (!seq) return;
 
 			TempoMap* tempoMap = seq->GetTempoMap();
@@ -1024,7 +1223,7 @@ void MIDIApp::RegisterInput(InputState& inputState)
 			if (IsRendering()) return;
 
 			MIDISequence* seq = nullptr;
-			if (this->renderer) seq = GetRenderer()->GetSequence().get();
+			if (this->renderer) seq = GetRenderer()->GetSequence();
 			if (!seq) return;
 
 			TempoMap* tempoMap = seq->GetTempoMap();
@@ -1071,6 +1270,8 @@ void MIDIApp::OnResize(int width, int height)
 
 void MIDIApp::RunFrame()
 {
+	DrawIntroWatermark();
+
 	if (rendering)
 	{
 		if (ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -1184,6 +1385,15 @@ void MIDIApp::ApplySynthesiaRenderView()
 void MIDIApp::RenderMIDIVideo(const RenderSettings& renderSettings)
 {
 	RenderSettings settings = renderSettings;
+
+	// A bad resolution must fail before PrepareRendering() allocates the readback buffer.
+	const long long maxPixels = 7680LL * 4320LL;
+	const long long pixels = (long long)settings.width * (long long)settings.height;
+	if (settings.width <= 0 || settings.height <= 0 || pixels > maxPixels)
+	{
+		SetLoadError("Render resolution is too large. Use 7680x4320 or smaller.");
+		return;
+	}
 	if (config.render.GetCurrentRenderer() == RendererType::Synthesia)
 	{
 		settings.midiStartDelay = SYNTHESIA_MIDI_START_DELAY_SECONDS;
@@ -1196,7 +1406,7 @@ void MIDIApp::RenderMIDIVideo(const RenderSettings& renderSettings)
 	this->PrepareRendering();
 	this->currentFrame = -1; // -1 to account for renderers that might need an extra frame to fully settle
 
-	this->exportPixels.resize(settings.width * settings.height * 4);
+	this->exportPixels.resize((size_t)pixels * 4);
 
 	// setup FFmpeg
 	std::string cmd = FFmpegCommandBuilder::BuildFFmpegCommand(settings);
@@ -1226,7 +1436,6 @@ void MIDIApp::PrepareRendering()
 		overlay->OnResize(currentRenderSettings.width, currentRenderSettings.height);
 	}
 	renderFramebuffer->Resize(currentRenderSettings.width, currentRenderSettings.height);
-	bannerRenderer->Reset();
 
 	lastRenderStartTimeMs = (double)(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 	if (!timer->IsPaused()) timer->Pause();

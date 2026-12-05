@@ -2,6 +2,8 @@
 #include "ADiagnosis.h"
 #include "../SavedInputStream.h"
 #include "../MIDISequence.h"
+#include "App/MIDIApp.h"
+#include "App/Localization/Localization.h"
 
 class BasicDiagnosis : public ADiagnosis
 {
@@ -10,12 +12,6 @@ public:
 		ADiagnosis(app, filePath),
 		noteons(16, std::vector<int>(128)),
 		tracksHuge(std::vector<int>(1)),
-		fFileSize(CreateField<FileSize>("File Size")),
-		fResolution(CreateField<Long>("Resolution")),
-		fTracks(CreateField<Long>("Tracks")),
-		fNotes(CreateField<Long>("Notes")),
-		fMemory(CreateField<FileSize>("Memory to Open")),
-		fTempo(CreateField<Double>("Tempo")),
 		lastMeta(0),
 		reachedEoT(false),
 		foundUnexpectedStatusByte(false),
@@ -23,7 +19,16 @@ public:
 		memory(0),
 		length(0)
 	{
-#ifdef _WIN32
+		Localization* localization = app->GetLocalization();
+
+		fFileSize = CreateField<FileSize>(localization->Get("dialog.diagnose.filesize", "File Size"));
+		fResolution = CreateField<Long>(localization->Get("dialog.diagnose.resolution", "Resolution"));
+		fTracks = CreateField<Long>(localization->Get("dialog.diagnose.tracks", "Tracks"));
+		fNotes = CreateField<Long>(localization->Get("dialog.diagnose.notes", "Notes"));
+		fMemory = CreateField<FileSize>(localization->Get("dialog.diagnose.memory", "Memory to Open"));
+		fTempo = CreateField<Double>(localization->Get("dialog.diagnose.tempo", "Tempo"));
+
+#ifdef _MSC_VER
 		std::shared_ptr<std::ifstream> fileStream = std::make_shared<std::ifstream>(filePath.wstring(), std::ios::binary);
 #else
 		std::shared_ptr<std::ifstream> fileStream = std::make_shared<std::ifstream>(filePath, std::ios::binary);

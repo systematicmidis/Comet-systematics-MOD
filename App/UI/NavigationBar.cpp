@@ -187,6 +187,32 @@ void NavigationBar::Draw()
 			{
 				ImGui::SetTooltip("%s", TRANSLATE("nav.notesize").c_str());
 			}
+
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(120);
+			float playbackSpeed = config->midi.playSpeed;
+			if (ThinSlider::Draw<float>("##navPlaybackSpeed", &playbackSpeed, 0.25f, 3.0f, "%.2fx"))
+			{
+				// Snap to the 0.25x steps the beta slider uses, so the readout never lands on 1.07x.
+				const float snapped = std::round(std::clamp(playbackSpeed, 0.25f, 3.0f) * 4.0f) / 4.0f;
+				config->midi.playSpeed = snapped;
+				timer->ChangeSpeed(snapped);
+			}
+
+			if (ImGui::IsItemHovered())
+			{
+				ImGui::SetTooltip("%s", localization->Get("nav.playspeed", "Playback speed").c_str());
+			}
+
+			if (ImGui::BeginPopupContextItem("##navSpeedCtx"))
+			{
+				if (ImGui::MenuItem("Reset to 1.00x"))
+				{
+					config->midi.playSpeed = 1.0f;
+					timer->ChangeSpeed(1.0f);
+				}
+				ImGui::EndPopup();
+			}
 		}
 
 		// time bar

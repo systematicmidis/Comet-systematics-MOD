@@ -9,11 +9,11 @@
 #include "Dialog/ArchiveEntryDialog.h"
 #include "IO/ArchiveLoader.h"
 #include "imgui.h"
-#include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
 #include "Render/Renderer/PrimitiveShaders.h"
 #include "Fonts.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
 #include "nfd.h"
 #include "Comet.h"
 #include "UI/Themes/Themes.h"
@@ -26,6 +26,7 @@
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#include <glad/glad.h>
 
 #include "stb_image.h"
 
@@ -49,32 +50,43 @@ namespace
 
 MainWindow::MainWindow(const char* title)
 {
-	this->updateChecker = std::make_unique<UpdateChecker>();
-
 	this->title = std::string(title);
-	InitializeApp();
-	InitializeDialogs();
-	InitializeUI();
+	this->updateChecker = std::make_unique<UpdateChecker>();
+	this->midiApp = std::make_unique<MIDIApp>(this);
 
-	if (!InitializeGLFW())
+	// glfw + GL + glad + ImGui context + backends all happen inside OpenWindow
+	MIDIPlayerConfig* cfg = midiApp->GetConfig();
+	WindowState state;
+	state.title = this->title;
+	state.width = cfg->render.GetWidth();
+	state.height = cfg->render.GetHeight();
+	state.rootPanel = false; // the renderer owns the main framebuffer
+	state.vsync = cfg->render.GetVSync();
+
+	mainWindow = windowSystem.OpenWindow(std::move(state));
+	if (!mainWindow)
 	{
-		std::cerr << "Failed to initialize GLFW for main window" << std::endl;
+		std::cerr << "Failed to create main window" << std::endl;
 		return;
 	}
+	mainWindow->SetOnResize([this](int w, int h) { midiApp->OnResize(w, h); });
 
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
+	// these need a current ImGui context, which now exists
 	CometDefaultThemes::InitializeDefaultThemes();
 	InitializeTheme();
-	// load fonts here
-	midiApp->BuildFontAtlas();
-	ImGuiIO& io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;       // Enable Keyboard Controls
-	
-	ImGui_ImplGlfw_InitForOpenGL(window, true);
-	ImGui_ImplOpenGL3_Init(glslVersion.empty() ? nullptr : glslVersion.c_str());
+	midiApp->BuildFontAtlas(); // builds into the shared atlas (main context is current)
 
-	InitializeAppResources();
+	InitializeDialogs();
+	BuildMenuBar();
+	#ifdef COMET_DEBUG
+	std::cout << "Loading app resources" << std::endl;
+	#endif
+	LoadWindowIcon();
+	InitPrimitiveShaders();
+	midiApp->LoadResources();
+	#ifdef COMET_DEBUG
+	std::cout << "App resources loaded" << std::endl;
+	#endif
 
 	ReportGraphicsInfo();
 
@@ -87,25 +99,29 @@ MainWindow::MainWindow(const char* title)
 
 MainWindow::~MainWindow()
 {
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplGlfw_Shutdown();
-	ImGui::DestroyContext();
-	if (window)
+	if (mainWindow)
 	{
-		glfwDestroyWindow(window);
+		mainWindow->SetOnResize(nullptr);
+		mainWindow->MakeCurrent(); // midiApp's GL objects are freed right after this body
 	}
-	glfwTerminate();
 }
 
 void MainWindow::InitializeDialogs()
 {
-	dialogManager.RegisterDialog<DiagnosisDialog>(midiApp.get());
-	dialogManager.RegisterDialog<LoadingDialog>(midiApp.get());
-	dialogManager.RegisterDialog<RenderVideoDialog>(midiApp.get());
-	dialogManager.RegisterDialog<SettingsDialog>(midiApp.get());
-	dialogManager.RegisterDialog<MessageDialog>();
-	dialogManager.RegisterDialog<UpdateDialog>(this->updateChecker.get());
-	dialogManager.RegisterDialog<ArchiveEntryDialog>(this);
+	diagnosisDialog = std::make_unique<DiagnosisDialog>(midiApp.get());
+	loadingDialog = std::make_unique<LoadingDialog>(midiApp.get());
+	renderVideoDialog = std::make_unique<RenderVideoDialog>(midiApp.get());
+	settingsDialog = std::make_unique<SettingsDialog>(midiApp.get());
+	messageDialog = std::make_unique<MessageDialog>();
+	updateDialog = std::make_unique<UpdateDialog>(this->updateChecker.get());
+	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this);
+
+	for (Dialog* d : std::initializer_list<Dialog*>{
+		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
+		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get() })
+	{
+		d->Attach(&windowSystem, mainWindow);
+	}
 }
 
 void MainWindow::OpenMIDIDialog()
@@ -138,9 +154,9 @@ void MainWindow::LoadMIDIFile(const std::string& path, const std::string& archiv
 		auto entries = ArchiveLoader::ListMidiEntries(path, &archiveError);
 		if (entries.size() > 1)
 		{
-			if (auto* picker = this->dialogManager.GetDialog<ArchiveEntryDialog>())
+			if (archiveEntryDialog)
 			{
-				picker->Open(path, entries);
+				archiveEntryDialog->Open(path, entries);
 				return;
 			}
 		}
@@ -151,13 +167,8 @@ void MainWindow::LoadMIDIFile(const std::string& path, const std::string& archiv
 	}
 
 	this->midiApp->LoadMIDI(path.c_str(), entry);
-	if (auto* loading = this->dialogManager.GetDialog<LoadingDialog>())
-		loading->Open();
-}
-
-void MainWindow::InitializeUI()
-{
-	BuildMenuBar();
+	if (loadingDialog)
+		loadingDialog->Open();
 }
 
 void MainWindow::BuildMenuBar()
@@ -169,16 +180,17 @@ void MainWindow::BuildMenuBar()
 	SubMenu& fileMenu = menuBuilder.CreateMenu(TRANSLATE("menu.file"));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.open"), [this]() { this->OpenMIDIDialog(); }));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.render"), [this]() {
-		this->dialogManager.GetDialog<RenderVideoDialog>()->Open();
+		this->renderVideoDialog->Open();
 	}));
-	// fileMenu.AddItem(new MenuButton("Play without Render..."));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.diagnose"), [this]() {
-		this->dialogManager.GetDialog<DiagnosisDialog>()->Open();
+		this->diagnosisDialog->Open();
 	}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.screenshot"), [this]() {
 		std::cout << "Will be implemented soon" << std::endl;
 	}));
-	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.quit"), [this]() { glfwSetWindowShouldClose(window, GLFW_TRUE); }));
+	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.quit"), [this]() {
+		if (mainWindow) mainWindow->Close();
+	}));
 
 	SubMenu& playMenu = menuBuilder.CreateMenu(TRANSLATE("menu.play"));
 	playMenu.AddItem(new MenuButton(TRANSLATE("menu.play.stop"), [this]() {
@@ -196,132 +208,35 @@ void MainWindow::BuildMenuBar()
 
 	SubMenu& optionMenu = menuBuilder.CreateMenu(TRANSLATE("menu.options"));
 	optionMenu.AddItem(new MenuButton(TRANSLATE("menu.options.settings"), [this]() {
-		this->dialogManager.GetDialog<SettingsDialog>()->Open();
+		this->settingsDialog->Open();
 	}));
 	SubMenu& helpMenu = menuBuilder.CreateMenu(TRANSLATE("menu.help"));
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.kofi"), [this]() {
 		Utils::OpenURL("https://ko-fi.com/ponluxime");
 	}));
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this]() {
-		auto* updateDlg = this->dialogManager.GetDialog<UpdateDialog>();
-		if (updateDlg) updateDlg->Open();
+		if (this->updateDialog) this->updateDialog->Open();
 	}));
-}
-
-bool MainWindow::InitializeGLFW()
-{
-	if (!glfwInit())
-	{
-		std::cerr << "Failed to initialize GLFW" << std::endl;
-		return false;
-	}
-
-	MIDIPlayerConfig* cfg = midiApp->GetConfig();
-	int width = cfg->render.GetWidth(), height = cfg->render.GetHeight();
-
-	// Try the highest context first; the first one the driver accepts wins. This keeps the
-	// faster 4.x path on current drivers while still starting on older integrated GPUs.
-	struct GLVersionAttempt { int major, minor; };
-	static constexpr GLVersionAttempt attempts[] = {
-		{ 4, 3 }, { 4, 2 }, { 4, 1 }, { 4, 0 }, { 3, 3 }
-	};
-
-	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#ifdef __APPLE__
-	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-#endif
-
-	for (const auto& attempt : attempts)
-	{
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, attempt.major);
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, attempt.minor);
-
-		window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
-		if (window)
-		{
-			glMajor = attempt.major;
-			glMinor = attempt.minor;
-			break;
-		}
-#ifdef COMET_DEBUG
-		std::cerr << "OpenGL " << attempt.major << '.' << attempt.minor
-			<< " context unavailable, trying lower version" << std::endl;
-#endif
-	}
-
-	if (!window)
-	{
-		std::cerr << "Failed to create GLFW window (no supported OpenGL context, need 3.3+)" << std::endl;
-		glfwTerminate();
-		return false;
-	}
-
-	glslVersion = "#version " + std::to_string(glMajor * 100 + glMinor * 10);
-
-	glfwSetWindowUserPointer(window, midiApp.get());
-	glfwSetFramebufferSizeCallback(window, [](GLFWwindow* window, int w, int h)
-		{
-			glViewport(0, 0, w, h);
-			MIDIApp* app = (MIDIApp*)glfwGetWindowUserPointer(window);
-			if (app)
-			{
-				app->OnResize(w, h);
-			}
-		});
-
-	glfwMakeContextCurrent(window);
-	if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
-	{
-		std::cerr << "Failed to load OpenGL functions" << std::endl;
-		glfwDestroyWindow(window);
-		window = nullptr;
-		glfwTerminate();
-		return false;
-	}
-
-	return true;
-}
-
-void MainWindow::InitializeApp()
-{
-	midiApp = std::make_unique<MIDIApp>(this);
-}
-
-void MainWindow::InitializeAppResources()
-{
-#ifdef COMET_DEBUG
-	std::cout << "Loading app resources" << std::endl;
-#endif
-	LoadWindowIcon();
-	InitPrimitiveShaders();
-	midiApp->LoadResources();
-#ifdef COMET_DEBUG
-	std::cout << "App resources loaded" << std::endl;
-#endif
 }
 
 void MainWindow::LoadWindowIcon()
 {
-	GLFWimage image;
-	image.pixels = stbi_load_from_memory(
+	int w = 0, h = 0;
+	unsigned char* pixels = stbi_load_from_memory(
 		icon32_png_data,
 		static_cast<int>(icon32_png_size),
-		&image.width,
-		&image.height,
-		nullptr,
-		4
-	);
+		&w, &h, nullptr, 4);
 
-	if (image.pixels)
+	if (pixels)
 	{
-		glfwSetWindowIcon(window, 1, &image);
-		stbi_image_free(image.pixels);
+		windowSystem.SetDefaultIcon(w, h, pixels); // applies to the main window and every dialog window
+		stbi_image_free(pixels);
 	}
 }
 
 void MainWindow::PostInit()
 {
-	glfwSwapInterval(midiApp->GetConfig()->render.GetVSync() ? 1 : 0);
+	mainWindow->SetVSync(midiApp->GetConfig()->render.GetVSync());
 	SetTitleInfo();
 	isGLReady = true;
 }
@@ -331,18 +246,29 @@ void MainWindow::SetTitleInfo(std::string midiName)
 	titleInfo = midiName.empty()
 		? (midiApp ? midiApp->GetLocalization()->Get("title.nomidi", "No MIDI Loaded") : "No MIDI Loaded")
 		: midiName;
-	glfwSetWindowTitle(window, (title + " | " + titleInfo).c_str());
+	if (mainWindow) mainWindow->SetTitle(title + " | " + titleInfo);
 }
 
 void MainWindow::Run()
 {
-	while (!glfwWindowShouldClose(window))
+	// the main window is null when no usable GL context could be created
+	if (!mainWindow) return;
+
+	// launch options
+	if (!options.midi.empty())
+	{
+		LoadMIDIFile(options.midi);
+	}
+
+	while (!mainWindow->ShouldClose())
 	{
 		double frameStartTime = glfwGetTime();
 
-		glfwPollEvents();
-		ImGui_ImplOpenGL3_NewFrame();
-		ImGui_ImplGlfw_NewFrame();
+		windowSystem.PollEvents();
+
+		// Rendering a dialog leaves its GL/ImGui context current. Get back to the main one
+		// before anything that touches GL or defers a renderer switch.
+		mainWindow->MakeCurrent();
 
 		if (midiApp->WasLocalizationDirty())
 		{
@@ -350,9 +276,22 @@ void MainWindow::Run()
 			SetTitleInfo(midiApp->GetLoadedMIDITitle());
 		}
 
+		midiApp->ApplyPendingRenderer();
+
+		// A theme picked in the (separate) settings window applies to that window only. Reapply
+		// it to the main context here; the dialogs copy the main style every frame.
+		const size_t themeID = midiApp->GetConfig()->app.currThemeID;
+		if (themeID != appliedThemeID && midiApp->GetThemeList())
+		{
+			appliedThemeID = themeID;
+			mainWindow->MakeCurrent();
+			midiApp->GetThemeList()->SetThemeAndApply(themeID);
+		}
+
+
 		if (!midiApp->IsRendering())
 		{
-			ImGui::NewFrame();
+			mainWindow->BeginFrame();
 			DetectInput();
 
 			midiApp->RunFrame();
@@ -363,17 +302,18 @@ void MainWindow::Run()
 				std::string loadError;
 				if (midiApp->ConsumeLoadError(loadError))
 				{
-					auto* messageDialog = dialogManager.GetDialog<MessageDialog>();
 					if (messageDialog)
 						messageDialog->Open("Could not load MIDI", loadError);
 				}
 			}
 
 			RenderUI();
-			dialogManager.DrawDialogs();
+			mainWindow->EndFrame();
+			mainWindow->Present();
 
-			ImGui::Render();
-			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+			// dialogs are their own windows now: they render after the main one,
+			// and leave the main window's GL/ImGui context current when done
+			windowSystem.UpdateChildren();
 
 			MIDIPlayerConfig* config = midiApp->GetConfig();
 			if (config->render.GetFPSLimit() >= 15)
@@ -390,34 +330,27 @@ void MainWindow::Run()
 		}
 		else
 		{
-			ImGuiIO& io = ImGui::GetIO();
+			// render-to-video: the main window runs at the video's resolution...
 			const auto& settings = midiApp->GetCurrentRenderSettings();
-			io.DisplaySize = ImVec2((float)settings.width, (float)settings.height);
+			mainWindow->BeginFrame(ImVec2((float)settings.width, (float)settings.height));
 
-			ImGui::NewFrame();
 			midiApp->RunFrame();
 			if (!midiApp->IsRendering())
 			{
-				ImGui::EndFrame();
+				mainWindow->EndFrame(false);
+				windowSystem.UpdateChildren();
 				continue;
 			}
 
-			ImGui::Render();
+			mainWindow->EndFrame(false); // ImGui::Render() only
 			// bake note counter into frame, etc.
 			midiApp->CaptureFrame();
+			mainWindow->Present();
 
-			// now its safe to draw dialogs
-			ImGui_ImplOpenGL3_NewFrame();
-			ImGui_ImplGlfw_NewFrame();
-			ImGui::NewFrame();
-
-			dialogManager.DrawDialogs(); 
-
-			ImGui::Render();
-			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+			// the progress/settings dialogs are separate windows, so they can never end up in a
+			// captured frame
+			windowSystem.UpdateChildren();
 		}
-
-		glfwSwapBuffers(window);
 	}
 }
 
@@ -425,12 +358,11 @@ bool MainWindow::CanShowNavigationBar()
 {
 	MIDIPlayerConfig* config = midiApp->GetConfig();
 
-	if (!fullscreen && !config->navigation.alwaysHideBar) return true;
+	if (!IsFullscreen() && !config->navigation.alwaysHideBar) return true;
 
 	double mouseY;
-	glfwGetCursorPos(window, nullptr, &mouseY);
+	glfwGetCursorPos(mainWindow->Handle(), nullptr, &mouseY);
 
-	// me
 	bool isMenuOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
 	auto* navBar = midiApp->GetNavigationBar();
 	if (mouseY < navBar->GetPosition().y + navBar->GetResolution().y + 5.0 || isMenuOpen) return true;
@@ -440,8 +372,8 @@ bool MainWindow::CanShowNavigationBar()
 
 void MainWindow::DetectInput()
 {
-	// ignore key presses if any dialog is opened
-	if (dialogManager.IsAnyDialogOpened()) return;
+	// ignore key presses while a modal dialog window is open
+	if (windowSystem.IsBlocked(mainWindow)) return;
 
 	ImGuiIO& io = ImGui::GetIO();
 	for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key++)
@@ -478,26 +410,7 @@ void MainWindow::DetectInput()
 
 void MainWindow::ToggleFullscreen()
 {
-	if (!fullscreen)
-	{
-		glfwGetWindowPos(window, &lastWindowRect.x, &lastWindowRect.y);
-		glfwGetWindowSize(window, &lastWindowRect.width, &lastWindowRect.height);
-
-		GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-		const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-
-		glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
-		glfwSetWindowPos(window, 0, 0);
-		glfwSetWindowSize(window, mode->width, mode->height);
-	}
-	else
-	{
-		glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_TRUE);
-		glfwSetWindowPos(window, lastWindowRect.x, lastWindowRect.y);
-		glfwSetWindowSize(window, lastWindowRect.width, lastWindowRect.height);
-	}
-
-	fullscreen = !fullscreen;
+	if (mainWindow) mainWindow->ToggleFullscreen();
 }
 
 void MainWindow::RenderUI()
@@ -523,7 +436,6 @@ void MainWindow::RenderUI()
 void MainWindow::InitializeTheme()
 {
 	Fonts::LoadFonts();
-	// CometDefaultThemes::DefaultLightMode->ApplyTheme();
 }
 
 #undef STB_IMAGE_IMPLEMENTATION

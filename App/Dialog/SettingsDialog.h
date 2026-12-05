@@ -11,7 +11,6 @@ public:
 	const char* GetTitle() override { return "Settings"; }
 	void DrawContent() override;
 	ImVec2 GetInitialSize() override { return ImVec2(760.0f, 650.0f); }
-	ImGuiWindowFlags GetWindowFlags() override { return ImGuiWindowFlags_NoSavedSettings; }
 private:
 	MIDIApp* app;
 

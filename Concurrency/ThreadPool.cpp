@@ -33,6 +33,20 @@ void ThreadPool::SubmitJob(std::function<void()> job)
 	queueCV.notify_one();
 }
 
+std::future<void> ThreadPool::SubmitJobWithFuture(std::function<void()> job)
+{
+	auto task = std::make_shared<std::packaged_task<void()>>(std::move(job));
+	std::future<void> result = task->get_future();
+
+	{
+		std::lock_guard<std::mutex> lock(queueMutex);
+		jobs.push([task] { (*task)(); });
+	}
+
+	queueCV.notify_one();
+	return result;
+}
+
 void ThreadPool::WaitForAllJobs()
 {
 	std::unique_lock<std::mutex> lock(queueMutex);

@@ -1,11 +1,12 @@
 #pragma once
 
 #include "Renderer/AbstractMIDIRenderer.h"
-#include "RenderEngine/TextureArray.h"
 #include <vector>
 #include <array>
 #include <glm/glm.hpp>
 #include <random>
+#include "Concurrency/ThreadPool.h"
+#include "Renderer/KeyNoteIndex.h"
 
 #define RECT_BUFFER_SIZE 32768
 #define NOTE_BUFFER_SIZE 131072
@@ -18,6 +19,8 @@
 
 #define NUM_TEXTURES 13
 #define TEXTURE_ARRAY_SLOT 0
+
+class TextureArray;
 
 enum SynthesiaStyle
 {
@@ -136,79 +139,15 @@ public:
 
 #pragma endregion
 
-// Index of each source image within the shared texture array. Order must
-// match the LoadLayer() calls in Initialize().
-enum S9TextureLayer : int
-{
-	S9_LAYER_BAR = 0,
-	S9_LAYER_KEY_BLACK,
-	S9_LAYER_KEY_BLACK_PRESSED,
-	S9_LAYER_KEY_WHITE,
-	S9_LAYER_KEY_WHITE_PRESSED,
-	S9_LAYER_KEY_WHITE_WHOLE,
-	S9_LAYER_KEY_WHITE_WHOLE_PRESSED,
-	S9_LAYER_SHADOW_LARGE,
-	S9_LAYER_SHADOW_UNPRESSED,
-	S9_LAYER_SHADOW_PRESSED,
-
-	S9_LAYER_COUNT
-};
-
-enum S8TextureLayer : int
-{
-	S8_LAYER_BAR = 0,
-	S8_LAYER_KEY_BLACK,
-	S8_LAYER_KEY_BLACK_PRESSED,
-	S8_LAYER_KEY_WHITE,
-	S8_LAYER_KEY_WHITE_PRESSED,
-	S8_LAYER_KEY_WHITE_WHOLE,
-	S8_LAYER_KEY_WHITE_WHOLE_PRESSED,
-
-	S8_LAYER_COUNT
-};
-
-enum S7TextureLayer : int
-{
-	S7_LAYER_BAR = 0,
-	S7_LAYER_KEY_BLACK,
-	S7_LAYER_KEY_BLACK_PRESSED,
-	S7_LAYER_KEY_WHITE,
-	S7_LAYER_KEY_WHITE_PRESSED,
-	S7_LAYER_KEY_WHITE_WHOLE,
-	S7_LAYER_KEY_WHITE_WHOLE_PRESSED,
-	 
-	S7_LAYER_COUNT
-};
-
-enum GlowTextureLayer : int
-{
-	GLOW_LAYER_BAR = 0,
-	GLOW_LAYER_KEY_BLACK,
-	GLOW_LAYER_KEY_BLACK_PRESSED,
-	GLOW_LAYER_KEY_WHITE,
-	GLOW_LAYER_KEY_WHITE_PRESSED,
-	GLOW_LAYER_KEY_WHITE_WHOLE,
-	GLOW_LAYER_KEY_WHITE_WHOLE_PRESSED,
-
-	GLOW_LAYER_COUNT
-};
-
-enum ParticleTextureLayer : int
-{
-	LAYER_PARTICLE_DEBRIS = 0,
-	LAYER_PARTICLE_SPARKLE,
-	LAYER_PARTICLE_HAZE,
-	PARTICLE_LAYER_COUNT
-};
-
 // static_assert(LAYER_COUNT == NUM_TEXTURES, "TextureLayer enum must match NUM_TEXTURES");
 
 class MIDIRendererSynthesia : public AbstractMIDIRenderer
 {
 public:
-	MIDIRendererSynthesia(MIDIApp* app) : AbstractMIDIRenderer(app) {}
+	MIDIRendererSynthesia(MIDIApp* app);
+	~MIDIRendererSynthesia() override;
 	void Initialize() override;
-	void LoadSequence(std::shared_ptr<MIDISequence> sequence) override;
+	void LoadSequence(MIDISequence* sequence) override;
 	void Render(double deltaTime) override;
 	void RenderSettings() override;
 	void ResetSettings() override;
@@ -251,12 +190,8 @@ private:
 #pragma endregion
 
 #pragma region Note textures
-	std::unique_ptr<GPUImage> noteWhiteBody;
-	std::unique_ptr<GPUImage> noteWhiteTop;
-	std::unique_ptr<GPUImage> noteWhiteBottom;
-	std::unique_ptr<GPUImage> noteBlackBody;
-	std::unique_ptr<GPUImage> noteBlackTop;
-	std::unique_ptr<GPUImage> noteBlackBottom;
+	std::unique_ptr<GPUImage> noteWhite;
+	std::unique_ptr<GPUImage> noteBlack;
 	std::unique_ptr<GPUImage> noteOOB;
 #pragma endregion
 
@@ -276,11 +211,10 @@ private:
 	float blackKeyWidth = 0.0f;
 	float whiteKeyWidth = 0.0f;
 
-	std::array<float, MIDI_KEYS> keyPos{};
-	std::array<float, MIDI_KEYS> keyWidth{};
-	std::array<size_t, MIDI_KEYS> keyNum{};
-	std::array<KeyboardState, MIDI_KEYS> keyStates{};
-	std::array<size_t, MIDI_KEYS> kbIDs{};
+	std::array<float, RENDER_MIDI_KEYS> keyPos{};
+	std::array<float, RENDER_MIDI_KEYS> keyWidth{};
+	std::array<size_t, RENDER_MIDI_KEYS> keyNum{};
+	std::array<KeyboardState, RENDER_MIDI_KEYS> keyStates{};
 
 	std::array<size_t, MIDI_KEYS> startBlockIDs;
 	long lastTime = -1;
@@ -309,7 +243,7 @@ private:
 	void RenderOctaveTextOverlays();
 
 	void GenerateParticles(double deltaTime);
-	void RenderParticles();
+	void RenderParticles(bool haze);
 	void UpdateParticles(double deltaTime);
 
 	void RenderNotes();

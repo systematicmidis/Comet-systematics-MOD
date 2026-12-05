@@ -1,127 +1,94 @@
 #pragma once
 
 #include "imgui.h"
-#include <vector>
-#include <unordered_map>
-#include <memory>
-#include <string>
-#include <type_traits>
+#include "App/WindowSystem.h"
 
+#include <string>
+
+// A dialog is "content + the native window it lives in". There is no registry: whoever owns the
+// dialog (MainWindow) holds it as a plain member and calls Attach() once.
 class Dialog
 {
 public:
+	Dialog(const std::string& dlgId) : dlgId(dlgId) {}
+	virtual ~Dialog()
+	{
+		if (window)
+		{
+			// the Window outlives us; don't let it call back into a dead Dialog
+			window->SetOnClosed(nullptr);
+			window->SetContent(nullptr);
+			window->Close();
+			window = nullptr;
+		}
+	}
+
 	virtual const char* GetTitle() = 0;
 	virtual void DrawContent() = 0;
-	virtual ImGuiWindowFlags GetWindowFlags() { return ImGuiWindowFlags_AlwaysAutoResize; }
-	virtual ImVec2 GetInitialSize() { return ImVec2(0, 0); }
+	virtual ImVec2 GetInitialSize() { return ImVec2(0, 0); } // (0,0) = fit to content
+	virtual bool IsModal() { return true; }
 	virtual void OnOpen() {}
 	virtual void OnRegister() {}
 
-	Dialog(const std::string& dlgId) : dlgId(dlgId) {}
-	virtual ~Dialog() = default;
-
-	void DrawDialog()
+	// called once by the owner after construction
+	void Attach(WindowSystem* ws, Window* parent)
 	{
-		auto title = GetTitle();
-
-		if (openRequest)
-		{
-			ImGui::OpenPopup(title);
-			openRequest = false;
-			OnOpen();
-		}
-
-		auto windowFlags = GetWindowFlags();
-		if (windowFlags & ImGuiWindowFlags_AlwaysAutoResize)
-		{
-			ImGui::SetNextWindowSize(ImVec2(0, 0), ImGuiCond_Always);
-			ImGui::SetNextWindowSizeConstraints(ImVec2(300, 100), ImVec2(FLT_MAX, FLT_MAX));
-			ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		}
-		else
-		{
-			ImGui::SetNextWindowSize(GetInitialSize(), ImGuiCond_Once);
-		}
-
-		if (ImGui::BeginPopupModal(title, NULL, windowFlags))
-		{
-			DrawContent();
-			ImGui::EndPopup();
-		}
+		system = ws;
+		ownerWindow = parent;
+		OnRegister();
 	}
 
-	template <typename... Args>
-	void Open(Args&&... args)
+	void Open()
 	{
-		// ImGui::OpenPopup(dlgId.c_str());
-		openRequest = true;
+		const char* title = GetTitle();
+		const std::string windowTitle = title ? title : dlgId;
+
+		if (window && !window->ShouldClose())
+		{
+			window->SetTitle(windowTitle);
+			window->Focus();
+			return;
+		}
+
+		if (window)
+		{
+			// The old window is closing but has not been reaped yet. Let it finish without
+			// calling back into us, then open a fresh one for the new content.
+			window->SetOnClosed(nullptr);
+			window->SetContent(nullptr);
+			window = nullptr;
+		}
+		if (!system) return;
+
+		const ImVec2 size = GetInitialSize();
+		WindowState s;
+		s.title = windowTitle;
+		s.modal = IsModal();
+		s.fitToContent = size.x <= 0.f || size.y <= 0.f;
+		s.resizable = !s.fitToContent;
+		s.width = s.fitToContent ? 420 : (int)size.x;
+		s.height = s.fitToContent ? 160 : (int)size.y;
+
+		window = system->OpenWindow(std::move(s), ownerWindow);
+		if (!window) return;
+
+		window->SetContent([this]() { DrawContent(); });
+		window->SetOnClosed([this]() { window = nullptr; });
+		OnOpen();
 	}
 
+	// safe to call from inside DrawContent: the window is destroyed at the end of the frame
 	void Close()
 	{
-		ImGui::CloseCurrentPopup();
+		if (window) window->Close();
 	}
 
-	const std::string& GetID() const
-	{
-		return dlgId;
-	}
+	bool IsOpened() const { return window != nullptr; }
+	const std::string& GetID() const { return dlgId; }
 
-	bool IsOpened()
-	{
-		auto title = GetTitle();
-		if (title == nullptr || title[0] == '\0') return false;
-		return ImGui::IsPopupOpen(title);
-	}
 protected:
-	bool openRequest = false;
+	WindowSystem* system = nullptr;
+	Window* ownerWindow = nullptr;
+	Window* window = nullptr;
 	const std::string dlgId;
-};
-
-class DialogManager
-{
-public:
-	DialogManager() = default;
-
-	template <typename T, typename... Args>
-	void RegisterDialog(Args&&... args)
-	{
-		static_assert(std::is_base_of_v<Dialog, T>);
-
-		auto dialog = std::make_unique<T>(std::forward<Args>(args)...);
-		dialog->OnRegister();
-		dialogRegistry[dialog->GetID()] = std::move(dialog);
-	}
-	
-	template <typename T>
-	T* GetDialog()
-	{
-		static_assert(std::is_base_of_v<Dialog, T>);
-		for (auto& [_, dlg] : dialogRegistry)
-		{
-			if (auto casted = dynamic_cast<T*>(dlg.get()))
-				return casted;
-		}
-
-		return nullptr;
-	}
-
-	void DrawDialogs()
-	{
-		for (const auto& [_, dialog] : dialogRegistry)
-		{
-			dialog->DrawDialog();
-		}
-	}
-
-	bool IsAnyDialogOpened()
-	{
-		for (const auto& [_, dialog] : dialogRegistry)
-		{
-			if (dialog->IsOpened()) return true;
-		}
-		return false;
-	}
-private:
-	std::unordered_map<std::string, std::unique_ptr<Dialog>> dialogRegistry;
 };

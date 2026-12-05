@@ -1,9 +1,14 @@
+#include "RenderEngine/Shaders.h"
+#include "RenderEngine/Buffers.h"
 #include "MIDIRendererChannels.h"
 #include "App/MIDIApp.h"
 #include "MIDI/Timer/MIDITimer.h"
 #include "MIDI/TempoMap.h"
 
-static const char* channelsVert = R"(#version 330 core
+namespace
+{
+#pragma region Shaders
+	static const char* channelsVert = R"(#version 330 core
 layout (location = 0) in vec2 aPos;
 layout (location = 1) in int aKeyChannel;
 layout (location = 2) in uint aMeta;
@@ -16,8 +21,8 @@ flat out uint meta;
 
 void main()
 {
-	int key = aKeyChannel & 0x7F;
-	int channel = (aKeyChannel >> 7) & 0xF;
+	int key = aKeyChannel & 0xFF;
+	int channel = (aKeyChannel >> 8) & 0xF;
 	float invKeys = 1.0f / float(keyLast - keyFirst);
 	float invChannels = 1.0f / float(totalChannels);
 
@@ -35,7 +40,7 @@ void main()
 	meta = aMeta;
 })";
 
-static const char* channelsFrag = R"(#version 330 core
+	static const char* channelsFrag = R"(#version 330 core
 
 flat in uint meta;
 
@@ -51,6 +56,16 @@ void main()
 
 	fragColor = vec4(color, 1.0);
 })";
+#pragma endregion
+}
+
+MIDIRendererChannels::MIDIRendererChannels(MIDIApp* app) : AbstractMIDIRenderer(app)
+{
+	renderChannelKeys.fill(RenderChannelKey{});
+	channelKeyMetas.fill(ChannelKeyMeta{});
+}
+
+MIDIRendererChannels::~MIDIRendererChannels() = default;
 
 void MIDIRendererChannels::Initialize()
 {
@@ -100,7 +115,7 @@ void MIDIRendererChannels::Initialize()
 	}
 }
 
-void MIDIRendererChannels::LoadSequence(std::shared_ptr<MIDISequence> sequence)
+void MIDIRendererChannels::LoadSequence(MIDISequence* sequence)
 {
 	std::lock_guard<std::mutex> guard(renderMutex);
 
@@ -133,7 +148,7 @@ void MIDIRendererChannels::Render(double deltaTime)
 void MIDIRendererChannels::RenderChannelKeys()
 {
 	if (!seq) return;
-	std::vector<NoteSequence>& notes = seq->mergedNotes;
+	auto& notes = seq->mergedNotes;
 	if (notes.empty()) return;
 
 	double playbackSeconds = app->GetTimer()->Elapsed();
@@ -165,35 +180,21 @@ void MIDIRendererChannels::RenderChannelKeys()
 	{
 		NoteSequence& notesNote = notes[key];
 
-		size_t noteBegin = startRenderIDs[key];
-
 		// we still must incorporate culling logic if we want the renderer to be efficient
-		if (lastTime < time)
+		size_t noteBegin = startRenderIDs[key];
+		if (lastTime != time)
 		{
-			while (noteBegin < notesNote.Size())
+			if (lastTime > 0) noteBegin = 0;
+			for (; noteBegin < notesNote.Size(); ++noteBegin)
 			{
-				double noteEnd = isTimeBased
-					? (double)(notesNote.tick[noteBegin] + notesNote.gate[noteBegin]) * invTimeMultiplier
-					: (double)(notesNote.tick[noteBegin] + notesNote.gate[noteBegin]);
+				double noteEnd = (double)notesNote.tick[noteBegin] + (double)notesNote.gate[noteBegin];
+				if (isTimeBased) noteEnd *= invTimeMultiplier;
 
-				if (noteEnd > accTime) break; // Note is still on screen
-				++noteBegin;
+				if (noteEnd > accTime)
+					break;
 			}
 		}
-		else if (lastTime > time)
-		{
-			while (noteBegin > 0)
-			{
-				size_t prev = noteBegin - 1;
-				double noteEnd = isTimeBased
-					? (double)(notesNote.tick[prev] + notesNote.gate[prev]) * invTimeMultiplier
-					: (double)(notesNote.tick[prev] + notesNote.gate[prev]);
 
-				if (noteEnd <= accTime) break;
-				--noteBegin;
-			}
-		}
-		
 		startRenderIDs[key] = noteBegin;
 		notesPassed += noteBegin;
 

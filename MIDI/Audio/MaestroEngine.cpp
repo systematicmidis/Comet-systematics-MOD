@@ -147,12 +147,56 @@ void MaestroEngine::Destroy()
     rt = nullptr;
     core = nullptr;
     hasMaestro = false;
+
+    // Unmute must not restart playback with a sequence from a closed engine.
+    muted.store(false);
+    resumeOnUnmute.store(false);
+    lastSeq.reset();
+    lastTimer.reset();
+}
+
+void MaestroEngine::Mute()
+{
+    if (muted.exchange(true, std::memory_order_acq_rel))
+        return;
+
+    // Only resume on Unmute if there was actually a thread to stop. A paused/still-loading
+    // engine has nothing scheduled, so unmuting must not start it behind the user's back.
+    const bool wasWorking = threadWorking.load(std::memory_order_acquire);
+    resumeOnUnmute.store(wasWorking, std::memory_order_release);
+
+    if (wasWorking)
+        Stop();
+}
+
+void MaestroEngine::Unmute()
+{
+    if (!muted.exchange(false, std::memory_order_acq_rel))
+        return;
+
+    if (!resumeOnUnmute.exchange(false, std::memory_order_acq_rel))
+        return;
+
+    if (lastSeq && lastTimer)
+        Start(lastSeq, lastTimer);
 }
 
 void MaestroEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer)
 {
     if (!seq || !timer || !hasMaestro || maxScheduleTimeUs == 0)
         return;
+
+    // Remember the playback so Unmute can resume it from the timer's position.
+    lastSeq = seq;
+    lastTimer = timer;
+
+    // Starting a load while muted must not make Maestro audible: remember that it needs to
+    // start and let Unmute do it, from the position the timer will have then.
+    if (muted.load(std::memory_order_acquire))
+    {
+        resumeOnUnmute.store(true, std::memory_order_release);
+        return;
+    }
 
     // The Maestro scheduler needs the legacy per-key store. Build it only when this backend
     // is actually selected; the normal packed load never pays for it.

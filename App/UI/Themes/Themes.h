@@ -47,7 +47,7 @@ struct ThemeInfo
 };
 
 // Palettes the custom-theme editor starts from. Synthesia REMASTERED follows the app's light or
-// dark appearance the same way the Synthesia opening banner does: Crystal Blue on a light Comet
+// dark appearance the same way Synthesia's chrome does: Crystal Blue on a light Comet
 // theme, Synthesia Classic on a dark one.
 namespace ThemePresets
 {

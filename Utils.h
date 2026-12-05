@@ -47,6 +47,7 @@ namespace Utils
 	std::array<float, 4> UnpackRGBA(uint32_t rgba, RGBAPackFormat packFormat = RGBA);
 	uint32_t BlendRGBA(uint32_t c1, uint32_t c2, float fac);
 	uint32_t BlendRGBFast(uint32_t c1, uint32_t c2, uint32_t fac);
+	uint32_t BlendAlpha(uint32_t col, float alpha, RGBAPackFormat format = RGBA);
 	static const std::string BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 		"abcdefghijklmnopqrstuvwxyz"
 		"0123456789+/";
@@ -120,6 +121,13 @@ namespace Utils
 	glm::vec3 NodeToVec3(const YAML::Node& node);
 	YAML::Node Vec4ToNode(glm::vec4 vector);
 	glm::vec4 NodeToVec4(const YAML::Node& node);
+
+	// Round half to even. Valid for |v| < 2^51, which covers every tick/gate value.
+	inline double RoundEven(double v)
+	{
+		constexpr double M = 6755399441055744.0; // 1.5 * 2^52
+		return (v + M) - M;
+	}
 
 	std::shared_ptr<std::istream> TryGetStream(std::filesystem::path path);
 

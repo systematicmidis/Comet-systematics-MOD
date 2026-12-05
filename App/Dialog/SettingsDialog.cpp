@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 #include "Utils.h"
 #include "App/MainWindow.h"
+#include "Render/MIDIRenderer.h"
 #include "Render/MIDIRendererPFA.h"
 #include "Render/MIDIRendererSynthesia.h"
 #include "Render/MIDIRendererEnhanced.h"
@@ -11,6 +12,7 @@
 #include "Render/MIDIRendererSheetMusic.h"
 #include "Render/NoteCounter/NoteCounterRenderer.h"
 #include "DialogMacros.h"
+#include "App/UI/Layout/ForumLayout.h"
 #include "App/UI/Themes/Themes.h"
 #include "App/Localization/Localization.h"
 #include "ColorPalette/ColorPaletteList.h"
@@ -69,9 +71,9 @@ namespace
 	}
 
 	// "Track 7 - Melody", kept short enough for the settings label column.
-	std::string TrackLabel(std::size_t track, const std::string& name)
+	std::string TrackLabel(const std::string& prefix, std::size_t track, const std::string& name)
 	{
-		std::string label = "Track " + std::to_string(track + 1);
+		std::string label = prefix + " " + std::to_string(track + 1);
 		if (name.empty())
 			return label;
 
@@ -178,7 +180,7 @@ void SettingsDialog::DrawContent()
 		// "Apply" really does write the settings out: without this the file was only written on a
 		// clean exit, so a kill or a crash lost every change made in the dialog.
 		app->SaveSettings();
-		ImGui::CloseCurrentPopup();
+		Close();
 	}
 }
 
@@ -187,6 +189,7 @@ void SettingsDialog::DrawAppTab()
 	auto config = app->GetConfig();
 	ThemesList* themesList = app->GetThemeList();
 	Localization* localization = app->GetLocalization();
+	auto T = [&](const char* key, const char* fallback) { return localization->Get(key, fallback); };
 
 	enum AppSubTab
 	{
@@ -210,12 +213,12 @@ void SettingsDialog::DrawAppTab()
 			{
 			case General:
 			{
-				SECTION_HEADER("Rendering");
+				SECTION_HEADER(T("dialog.settings.app.general.rendering", "Rendering").c_str());
 
 				BEGIN_SECTION("##renderSec")
 				{
 					SETUP_SECTION;
-					SECTION_ENTRY(SECTION_LABEL("VSync"),
+					SECTION_ENTRY(SECTION_LABEL(T("dialog.settings.app.general.vsync", "VSync").c_str()),
 						{
 							bool vsync = config->render.GetVSync();
 							if (ImGui::Checkbox("##vsync", &vsync))
@@ -225,7 +228,7 @@ void SettingsDialog::DrawAppTab()
 							}
 						});
 
-					SECTION_ENTRY({ SECTION_LABEL("FPS Limit"); ImGui::SetItemTooltip("When set to 0 then the FPS will be uncapped"); },
+					SECTION_ENTRY({ SECTION_LABEL(T("dialog.settings.app.general.fps", "FPS Limit").c_str()); ImGui::SetItemTooltip("%s", T("dialog.settings.app.general.fps.tooltip", "When set to 0 then the FPS will be uncapped").c_str()); },
 						{
 							int fpsLimit = config->render.GetFPSLimit();
 							if (ImGui::InputInt("##fpsLimit", &fpsLimit))
@@ -236,13 +239,28 @@ void SettingsDialog::DrawAppTab()
 						END_SECTION;
 				}
 
+				ImGui::Spacing();
+				SECTION_HEADER(T("dialog.settings.app.general.config", "Config health").c_str());
+
+				ImGui::Text(T("dialog.settings.app.general.config.version", "Config version %d").c_str(), config->version);
+				if (config->ignoredConfigSections.empty())
+					ImGui::TextDisabled("%s", T("dialog.settings.app.general.config.none", "No legacy sections found.").c_str());
+				else
+				{
+					std::string names;
+					for (const std::string& section : config->ignoredConfigSections)
+						names += (names.empty() ? "" : ", ") + section;
+
+					ImGui::TextDisabled(T("dialog.settings.app.general.config.ignored", "Ignored legacy sections: %s").c_str(), names.c_str());
+				}
+
 				break;
 			}
 			case Theme:
 			{
 				size_t themeIdx = 0;
 
-				if (ImGui::Button("Reload theme list"))
+				if (ImGui::Button(T("dialog.settings.app.theme.reload", "Reload theme list").c_str()))
 				{
 					themesList->ReloadThemesList();
 					config->app.currThemeID = themesList->GetCurrentThemeIndex();
@@ -250,7 +268,7 @@ void SettingsDialog::DrawAppTab()
 
 				ImGui::SameLine();
 
-				if (ImGui::Button("Open themes folder"))
+				if (ImGui::Button(T("dialog.settings.app.theme.open", "Open themes folder").c_str()))
 					themesList->OpenThemeListFolder();
 
 				ImGui::Separator();
@@ -316,7 +334,8 @@ void SettingsDialog::DrawAppTab()
 					drawList->AddText(textPos, ImGui::GetColorU32(ImGuiCol_Text), theme->info.name.c_str());
 
 					ImVec2 subTextPos = ImVec2(textPos.x, textPos.y + ImGui::GetTextLineHeight() + 2.0f);
-					drawList->AddText(subTextPos, ImGui::GetColorU32(ImGuiCol_TextDisabled), ("by " + theme->info.author).c_str());
+					const std::string themeBy = T("dialog.settings.app.theme.by", "by") + " " + theme->info.author;
+					drawList->AddText(subTextPos, ImGui::GetColorU32(ImGuiCol_TextDisabled), themeBy.c_str());
 
 					ImGui::PopID();
 					themeIdx++;
@@ -332,14 +351,14 @@ void SettingsDialog::DrawAppTab()
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Always hide navigation bar",
-							"Enabling this will always hide the menu/navigation bar, unless the mouse is near it."
+							T("dialog.settings.app.nav.hide", "Always hide navigation bar").c_str(),
+							T("dialog.settings.app.nav.hide.tooltip", "Enabling this will always hide the menu/navigation bar, unless the mouse is near it.").c_str()
 						),
 						ImGui::Checkbox("##hideNavigationbar", &config->navigation.alwaysHideBar);
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Jump forward secs"),
+						SECTION_LABEL(T("dialog.settings.app.nav.forward", "Jump forward secs").c_str()),
 						{
 							float jumpForwardSecs = config->navigation.seekForwardSeconds;
 							if (ImGui::InputFloat("##forwardSecs", &jumpForwardSecs, ImGuiInputTextFlags_NoHorizontalScroll))
@@ -350,7 +369,7 @@ void SettingsDialog::DrawAppTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Jump backward secs"),
+						SECTION_LABEL(T("dialog.settings.app.nav.backward", "Jump backward secs").c_str()),
 						{
 							float jumpBackwardSecs = config->navigation.seekBackwardSeconds;
 							if (ImGui::InputFloat("##backwardSecs", &jumpBackwardSecs, ImGuiInputTextFlags_NoHorizontalScroll))
@@ -388,63 +407,66 @@ void SettingsDialog::ApplyCrashConfiguration(bool saveNow)
 void SettingsDialog::DrawCrashReportsTab()
 {
 	auto config = app->GetConfig();
+	Localization* localization = app->GetLocalization();
+	auto T = [&](const char* key, const char* fallback) { return localization->Get(key, fallback); };
 
-	SECTION_HEADER("Crash logs");
+	SECTION_HEADER(T("dialog.settings.app.crash.title", "Crash logs").c_str());
 
-	ImGui::TextWrapped(
+	ImGui::TextWrapped("%s", T("dialog.settings.app.crash.intro",
 		"When Comet crashes it can write a .log file with the exception, call stack and recent "
 		"console output. Nothing is uploaded: send the file in the Systematics Discord when you "
-		"report the crash. Logging is off until you turn it on.");
+		"report the crash. Logging is off until you turn it on.").c_str());
 
 	ImGui::Spacing();
 
 	bool enabled = config->crashReports.enabled;
-	if (ImGui::Checkbox("Write a crash log when Comet crashes", &enabled))
+	if (ImGui::Checkbox(T("dialog.settings.app.crash.enable", "Write a crash log when Comet crashes").c_str(), &enabled))
 	{
 		config->crashReports.enabled = enabled;
 		ApplyCrashConfiguration(true);
 	}
 
-	ImGui::SetItemTooltip("The log is written to the folder below. Nothing is captured while this is off.");
+	ImGui::SetItemTooltip("%s", T("dialog.settings.app.crash.enable.tooltip",
+		"The log is written to the folder below. Nothing is captured while this is off.").c_str());
 
 	ImGui::Spacing();
 	ImGui::Separator();
 	ImGui::Spacing();
 
-	if (ImGui::Button("Write test log"))
+	if (ImGui::Button(T("dialog.settings.app.crash.test", "Write test log").c_str()))
 	{
 		const std::string path = CrashReporter::WriteLog(CrashReporter::KIND_TEST,
-			"Test log written from the Settings dialog.");
+			T("dialog.settings.app.crash.test.message", "Test log written from the Settings dialog."));
 		crashLogMessage = path.empty()
-			? "Could not write a log file. Check that the folder is writable."
-			: "Wrote " + path;
+			? T("dialog.settings.app.crash.test.error", "Could not write a log file. Check that the folder is writable.")
+			: T("dialog.settings.app.crash.test.wrote", "Wrote") + " " + path;
 	}
 
 	ImGui::SameLine();
-	if (ImGui::Button("Open log folder"))
+	if (ImGui::Button(T("dialog.settings.app.crash.open", "Open log folder").c_str()))
 		Utils::OpenFolder(CrashReporter::LogDirectory());
 
 	ImGui::SameLine();
-	if (ImGui::Button("Copy folder path"))
+	if (ImGui::Button(T("dialog.settings.app.crash.copy", "Copy folder path").c_str()))
 		ImGui::SetClipboardText(CrashReporter::LogDirectory().c_str());
 
 	if (!crashLogMessage.empty())
 		ImGui::TextWrapped("%s", crashLogMessage.c_str());
 
 	ImGui::Spacing();
-	ImGui::TextWrapped("Folder: %s", CrashReporter::LogDirectory().c_str());
+	ImGui::TextWrapped(T("dialog.settings.app.crash.folder", "Folder: %s").c_str(), CrashReporter::LogDirectory().c_str());
 
 	ImGui::Spacing();
-	if (ImGui::CollapsingHeader("What is in the log?"))
+	if (ImGui::CollapsingHeader(T("dialog.settings.app.crash.what", "What is in the log?").c_str()))
 	{
-		ImGui::BulletText("Comet version, build type and compiler");
-		ImGui::BulletText("Windows version, architecture, CPU, memory, locale and timezone");
-		ImGui::BulletText("GPU vendor, renderer and OpenGL version");
-		ImGui::BulletText("Exception code, faulting module and address");
-		ImGui::BulletText("A symbolised call stack, with file and line where a .pdb is available");
-		ImGui::BulletText("The loaded MIDI's path, note count, track count and length");
-		ImGui::BulletText("Playback and render state, plus a snapshot of the settings");
-		ImGui::BulletText("The last %d lines Comet printed to the console", (int)CometLog::MAX_LINES);
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.0", "Comet version, build type and compiler").c_str());
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.1", "Windows version, architecture, CPU, memory, locale and timezone").c_str());
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.2", "GPU vendor, renderer and OpenGL version").c_str());
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.3", "Exception code, faulting module and address").c_str());
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.4", "A symbolised call stack, with file and line where a .pdb is available").c_str());
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.5", "The loaded MIDI's path, note count, track count and length").c_str());
+		ImGui::BulletText("%s", T("dialog.settings.app.crash.what.6", "Playback and render state, plus a snapshot of the settings").c_str());
+		ImGui::BulletText(T("dialog.settings.app.crash.what.7", "The last %d lines Comet printed to the console").c_str(), (int)CometLog::MAX_LINES);
 	}
 }
 
@@ -452,6 +474,7 @@ void SettingsDialog::DrawVisualTab()
 {
 	auto config = app->GetConfig();
 	Localization* localization = app->GetLocalization();
+	auto T = [&](const char* key, const char* fallback) { return localization->Get(key, fallback); };
 
 	ImGui::TextUnformatted(TRANSLATE("dialog.settings.visual.disclaimer").c_str());
 	ImGui::Separator();
@@ -494,7 +517,7 @@ void SettingsDialog::DrawVisualTab()
 						}
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Renderer"),
+						SECTION_LABEL(T("dialog.settings.visual.renderer", "Renderer").c_str()),
 						{
 							std::string currentRenderer = ToString(currRenderer);
 							if (ImGui::BeginCombo("##rendererCombo", currentRenderer.c_str()))
@@ -545,11 +568,12 @@ void SettingsDialog::DrawVisualTab()
 					END_SECTION;
 				}
 				if (sheetMusicRenderer)
-					ImGui::TextDisabled("The Sheet Music renderer always fills the window with the score.");
+					ImGui::TextDisabled("%s", T("dialog.settings.visual.score.warning",
+						"The Sheet Music renderer always fills the window with the score.").c_str());
 
 				ImGui::Spacing();
 
-				if (ImGui::CollapsingHeader("Renderer Settings", ImGuiTreeNodeFlags_DefaultOpen))
+				if (ImGui::CollapsingHeader(T("dialog.settings.visual.renderer.settings", "Renderer Settings").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 				{
 					app->GetRenderer()->RenderSettings();
 				}
@@ -571,14 +595,14 @@ void SettingsDialog::DrawVisualTab()
 						SETUP_SECTION;
 
 						SECTION_ENTRY(
-							SECTION_LABEL("Use colors from"),
-							if (ImGui::RadioButton("Resource pack", !config->render.GetUseColorsFromImage()))
+							SECTION_LABEL(T("dialog.settings.visual.colors.use", "Use colors from").c_str()),
+							if (ImGui::RadioButton(T("dialog.settings.visual.colors.use.0", "Resource pack").c_str(), !config->render.GetUseColorsFromImage()))
 							{
 								config->render.SetUseColorsFromImage(false);
 								setColorsFromPack = true;
 							}
 
-						if (ImGui::RadioButton("Color list", config->render.GetUseColorsFromImage()))
+						if (ImGui::RadioButton(T("dialog.settings.visual.colors.use.1", "Color list").c_str(), config->render.GetUseColorsFromImage()))
 						{
 							config->render.SetUseColorsFromImage(true);
 							setColorsFromList = true;
@@ -611,17 +635,17 @@ void SettingsDialog::DrawVisualTab()
 						END_SECTION;
 					}
 
-					SECTION_HEADER("Palette list");
+					SECTION_HEADER(T("dialog.settings.visual.colors.palette", "Palette list").c_str());
 
 					ImGui::BeginDisabled(!config->render.GetUseColorsFromImage());
-					if (ImGui::Button("Refresh palette list"))
+					if (ImGui::Button(T("dialog.settings.visual.colors.refresh", "Refresh palette list").c_str()))
 					{
 						colorList->ReloadList();
 						auto& entry = colorList->GetCurrentPalette();
 						app->GetRenderer()->LoadColors(entry.palette);
 					}
 					ImGui::SameLine();
-					if (ImGui::Button("Open palette folder"))
+					if (ImGui::Button(T("dialog.settings.visual.colors.open", "Open palette folder").c_str()))
 					{
 						Utils::OpenFolder("./colors");
 					}
@@ -686,7 +710,7 @@ void SettingsDialog::DrawVisualTab()
 						if (isActivePalette)
 						{
 							ImVec2 badgePos(max.x - 72.0f, min.y + 10.0f);
-							dl->AddText(badgePos, ImGui::GetColorU32(ImGuiCol_CheckMark), "In use");
+							dl->AddText(badgePos, ImGui::GetColorU32(ImGuiCol_CheckMark), T("dialog.settings.visual.colors.inuse", "In use").c_str());
 						}
 
 						ImGui::EndGroup();
@@ -701,7 +725,7 @@ void SettingsDialog::DrawVisualTab()
 						SETUP_SECTION;
 
 						SECTION_ENTRY(
-							SECTION_LABEL("Loop colors"),
+							SECTION_LABEL(T("dialog.settings.visual.colors.loop", "Loop colors").c_str()),
 							if (ImGui::Checkbox("##loopColors", &config->render.loopColors))
 							{
 								auto& currPalette = colorList->GetCurrentPalette();
@@ -711,7 +735,7 @@ void SettingsDialog::DrawVisualTab()
 								);
 
 						SECTION_ENTRY(
-							SECTION_LABEL("Shuffle colors"),
+							SECTION_LABEL(T("dialog.settings.visual.colors.shuffle", "Shuffle colors").c_str()),
 							if (ImGui::Checkbox("##shuffleColors", &config->render.shuffleColors))
 							{
 								ColorAsset& colorAsset = app->GetRenderer()->GetColorAsset();
@@ -725,7 +749,7 @@ void SettingsDialog::DrawVisualTab()
 						if (config->render.shuffleColors)
 						{
 							SECTION_ENTRY(
-								SECTION_LABEL("Seed"),
+								SECTION_LABEL(T("dialog.settings.visual.colors.seed", "Seed").c_str()),
 								if (ImGui::InputInt("##shuffleSeed", &config->render.shuffleSeed))
 								{
 									if (config->render.shuffleSeed < 0) config->render.shuffleSeed = 0;
@@ -752,24 +776,24 @@ void SettingsDialog::DrawVisualTab()
 				const NoteCounterAlignment alignment = config->overlayInfo.overlayAlignment;
 				const NoteCounterStyle style = config->overlayInfo.overlayStyle;
 
-				SECTION_HEADER("Appearance");
+				SECTION_HEADER(T("dialog.settings.visual.counter.appearance", "Appearance").c_str());
 
 				BEGIN_SECTION("##nc_appearance")
 				{
 					SETUP_SECTION;
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Show note counter"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.showcounter", "Show note counter").c_str()),
 						ImGui::Checkbox("##showNoteCounter", &config->render.showCounter);
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Show statistics"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.showstats", "Show statistics").c_str()),
 						ImGui::Checkbox("##showStats", &config->render.showStats);
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Scale"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.scale", "Scale").c_str()),
 						{
 							ImGui::SliderFloat(
 								"##counterScale",
@@ -781,11 +805,11 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Alignment"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.align", "Alignment").c_str()),
 						{
 
 							if (ImGui::RadioButton(
-								"Top Left",
+								T("dialog.settings.visual.counter.align.0", "Top Left").c_str(),
 								alignment == NoteCounterAlignment::TopLeft))
 							{
 								config->overlayInfo.overlayAlignment = NoteCounterAlignment::TopLeft;
@@ -798,7 +822,7 @@ void SettingsDialog::DrawVisualTab()
 							ImGui::SameLine();
 
 							if (ImGui::RadioButton(
-								"Top Center",
+								T("dialog.settings.visual.counter.align.1", "Top Center").c_str(),
 								alignment == NoteCounterAlignment::TopCenter))
 							{
 								config->overlayInfo.overlayAlignment = NoteCounterAlignment::TopCenter;
@@ -809,7 +833,7 @@ void SettingsDialog::DrawVisualTab()
 							ImGui::SameLine();
 
 							if (ImGui::RadioButton(
-								"Top Right",
+								T("dialog.settings.visual.counter.align.2", "Top Right").c_str(),
 								alignment == NoteCounterAlignment::TopRight))
 							{
 								config->overlayInfo.overlayAlignment = NoteCounterAlignment::TopRight;
@@ -818,29 +842,29 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Blur behind"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.blur", "Blur behind").c_str()),
 						ImGui::Checkbox(
 							"##blurBehind",
 							&config->overlayInfo.blurBehind
 						);
 					);
 
-					SECTION_ENTRY(SECTION_LABEL("Font"),
+					SECTION_ENTRY(SECTION_LABEL(T("dialog.settings.visual.counter.font", "Font").c_str()),
 						{
 							const FontEntry* selectedFont =
 								fontList->FindFont(config->overlayInfo.selectedFontPath);
 							const bool fontSelected = !config->overlayInfo.selectedFontPath.empty();
 							const bool fontLoadFailed = selectedFont == nullptr || selectedFont->font == nullptr;
 							std::string currentFontName = !fontSelected
-								? "Default"
-								: (fontLoadFailed ? "Unavailable" : selectedFont->name);
+								? T("dialog.settings.visual.counter.font.default", "Default")
+								: (fontLoadFailed ? T("dialog.settings.visual.counter.font.unavailable", "Unavailable") : selectedFont->name);
 
 							if (ImGui::BeginCombo(
 								"##counterFontCombo",
 								currentFontName.c_str()))
 							{
 								if (ImGui::Selectable(
-									"Default",
+									T("dialog.settings.visual.counter.font.default", "Default").c_str(),
 									config->overlayInfo.selectedFontPath.empty()))
 								{
 									config->overlayInfo.selectedFontPath.clear();
@@ -868,18 +892,18 @@ void SettingsDialog::DrawVisualTab()
 							if (fontSelected && fontLoadFailed)
 							{
 								ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOR);
-								ImGui::TextWrapped(
-									"Selected font could not be loaded. Using the default font.");
+								ImGui::TextWrapped("%s", T("dialog.settings.visual.counter.font.error",
+									"Selected font could not be loaded. Using the default font.").c_str());
 								ImGui::PopStyleColor();
-								ImGui::SetItemTooltip(
+								ImGui::SetItemTooltip("%s", T("dialog.settings.visual.counter.font.error.tooltip",
 									"Check that the file still exists in the font folder and is a valid .ttf or "
-									".otf, then reopen Settings.");
+									".otf, then reopen Settings.").c_str());
 							}
 						});
 
-					SECTION_ENTRY(SECTION_LABEL("Font directory"),
+					SECTION_ENTRY(SECTION_LABEL(T("dialog.settings.visual.counter.font.directory", "Font directory").c_str()),
 						{
-							if (ImGui::Button("Open"))
+							if (ImGui::Button(T("general.open", "Open").c_str()))
 							{
 								Utils::OpenFolder("./assets/fonts/");
 							}
@@ -888,204 +912,17 @@ void SettingsDialog::DrawVisualTab()
 					END_SECTION;
 				}
 
-
-				SECTION_HEADER("Opening banner");
-
-				BEGIN_SECTION("##nc_banner")
-				{
-					SETUP_SECTION;
-
-					SECTION_ENTRY(
-						TABLE_LABEL_TOOLTIP(
-							"Show banner",
-							"Draws the song title over the first few seconds of a video render. Every visual "
-							"uses UMP's title card; the Synthesia visual switches to a recreation of "
-							"Synthesia's title bar."
-						),
-						ImGui::Checkbox("##showBanner", &config->banner.enabled);
-					);
-
-					SECTION_ENTRY(
-						TABLE_LABEL_TOOLTIP(
-							"Show in preview",
-							"Also shows the banner without rendering a video. In the preview the UMP card's "
-							"first line reads \"Now playing\" instead of the render credit. It appears when a "
-							"song is loaded and fades out as the MIDI begins."
-						),
-						ImGui::Checkbox("##showBannerPreview", &config->banner.showInPreview);
-					);
-
-					// These apply to both banner styles. The UMP card and Synthesia bar have different
-					// colors, but the same opening and artwork controls should follow the user.
-					SECTION_ENTRY(
-						TABLE_LABEL_TOOLTIP(
-							"Opening animation",
-							"How the banner enters a video or preview. Open from middle splits it at the "
-							"frame centre and reveals it outward."
-						),
-						{
-							const char* animations[] = { "Instant", "Fade in", "Open from middle", "Slide down" };
-							int animation = static_cast<int>(config->banner.animation);
-							if (ImGui::Combo("##bannerAnimation", &animation, animations, IM_ARRAYSIZE(animations)))
-								config->banner.animation = static_cast<BannerAnimation>(animation);
-						}
-					);
-
-					SECTION_ENTRY(
-						SECTION_LABEL("Animation length"),
-						{
-							ImGui::BeginDisabled(config->banner.animation == BannerAnimation::Instant);
-							ImGui::SliderFloat("##bannerAnimationSeconds", &config->banner.animationSeconds,
-								0.1f, 2.0f, "%.2f s");
-							ImGui::EndDisabled();
-						}
-					);
-
-					SECTION_ENTRY(
-						TABLE_LABEL_TOOLTIP(
-							"Artwork",
-							"Optional PNG, JPEG, BMP, TGA or GIF artwork drawn on the banner. The image keeps "
-							"its aspect ratio and is cached while the path stays the same."
-						),
-						{
-							std::filesystem::path artworkPath;
-							if (!config->banner.imagePath.empty())
-								artworkPath = std::filesystem::u8path(config->banner.imagePath);
-
-							Utils::AddFilePickerField("##bannerArtwork", artworkPath,
-								"png,jpg,jpeg,bmp,tga,gif", false);
-
-							const auto u8Path = artworkPath.u8string();
-							config->banner.imagePath.assign(u8Path.begin(), u8Path.end());
-
-							if (ImGui::Button("Clear##bannerArtwork"))
-							{
-								config->banner.imagePath.clear();
-								artworkPath.clear();
-							}
-						}
-					);
-
-					if (!config->banner.imagePath.empty())
-					{
-						SECTION_ENTRY(
-							SECTION_LABEL("Artwork placement"),
-							{
-								const char* alignments[] = { "Left", "Center", "Right" };
-								int alignment = static_cast<int>(config->banner.imageAlignment);
-								if (ImGui::Combo("##bannerImageAlignment", &alignment, alignments,
-									IM_ARRAYSIZE(alignments)))
-									config->banner.imageAlignment = static_cast<BannerImageAlignment>(alignment);
-							}
-						);
-
-													SECTION_ENTRY(
-								SECTION_LABEL("Artwork size"),
-								ImGui::SliderFloat("##bannerImageScale", &config->banner.imageScale, 0.1f, 1.0f,
-									"%.2fx of banner height");
-							);
-
-						SECTION_ENTRY(
-							SECTION_LABEL("Artwork offset"),
-							{
-								ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.48f);
-								ImGui::SliderFloat("##bannerImageOffsetX", &config->banner.imageOffsetX,
-									-0.5f, 0.5f, "X %.2f");
-								ImGui::SameLine();
-								ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-								ImGui::SliderFloat("##bannerImageOffsetY", &config->banner.imageOffsetY,
-									-0.5f, 0.5f, "Y %.2f");
-							}
-						);
-					}
-
-					if (config->render.GetCurrentRenderer() == RendererType::Synthesia)
-					{
-													SECTION_ENTRY(
-								SECTION_LABEL("Customization"),
-								ImGui::TextDisabled("Theme-driven colors; the animation and artwork above still apply.");
-							);
-					}
-					else
-					{
-						SECTION_ENTRY(
-							TABLE_LABEL_TOOLTIP(
-								"Background color",
-								"Color of the UMP card's full-width band. Lower the alpha to make the band "
-								"translucent."
-							),
-							{
-								ImVec4 backgroundColor = config->banner.umpBackgroundCol;
-								if (ImGui::ColorEdit4("##umpBannerBg", &backgroundColor.x,
-									ImGuiColorEditFlags_AlphaBar))
-								{
-									config->banner.umpBackgroundCol = backgroundColor;
-								}
-							}
-						);
-
-						SECTION_ENTRY(
-							SECTION_LABEL("Title color"),
-							{
-								ImVec4 titleColor = config->banner.umpTitleCol;
-								if (ImGui::ColorEdit3("##umpBannerTitle", &titleColor.x))
-								{
-									config->banner.umpTitleCol = titleColor;
-								}
-							}
-						);
-
-						SECTION_ENTRY(
-							SECTION_LABEL("Credit color"),
-							{
-								ImVec4 creditColor = config->banner.umpCreditCol;
-								if (ImGui::ColorEdit3("##umpBannerCredit", &creditColor.x))
-								{
-									config->banner.umpCreditCol = creditColor;
-								}
-							}
-						);
-
-						SECTION_ENTRY(
-							TABLE_LABEL_TOOLTIP(
-								"Scale",
-								"Scales the UMP card's band and both text lines around the centre of the "
-								"frame. 1.00x matches the reference."
-							),
-							ImGui::SliderFloat("##umpBannerScale", &config->banner.umpScale,
-								MIN_UMP_BANNER_SCALE, MAX_UMP_BANNER_SCALE, "%.2fx");
-						);
-
-						SECTION_ENTRY(
-							SECTION_LABEL("Reset"),
-							{
-								if (ImGui::Button("Restore UMP defaults"))
-								{
-									config->banner.umpBackgroundCol = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-									config->banner.umpTitleCol = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-									config->banner.umpCreditCol = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-									config->banner.umpScale = 1.0f;
-								}
-							}
-						);
-					}
-
-					END_SECTION;
-				}
-
-				ImGui::TextDisabled("In the preview the UMP card reads \"Now playing\" instead of the render credit.");
-
-				SECTION_HEADER("Style");
+				SECTION_HEADER(T("dialog.settings.visual.counter.style", "Style").c_str());
 
 				BEGIN_SECTION("##nc_style")
 				{
 					SETUP_SECTION;
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Style"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.style", "Style").c_str()),
 						{
 							if (ImGui::RadioButton(
-								"Ultralight MIDI Player",
+								T("dialog.settings.visual.counter.style.0", "Ultralight MIDI Player").c_str(),
 								style == NoteCounterStyle::UMP))
 							{
 								config->overlayInfo.overlayStyle = NoteCounterStyle::UMP;
@@ -1099,7 +936,7 @@ void SettingsDialog::DrawVisualTab()
 							ImGui::SameLine();
 
 							if (ImGui::RadioButton(
-								"MIDITrail",
+								T("dialog.settings.visual.counter.style.1", "MIDITrail").c_str(),
 								style == NoteCounterStyle::MIDITrail))
 							{
 								config->overlayInfo.overlayStyle = NoteCounterStyle::MIDITrail;
@@ -1108,7 +945,7 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Background color"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.background", "Background color").c_str()),
 						{
 							ImVec4 backgroundColor = config->overlayInfo.backgroundCol;
 							if (ImGui::ColorEdit4("##ncBg", &backgroundColor.x, ImGuiColorEditFlags_AlphaBar))
@@ -1119,7 +956,7 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Text color"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.text", "Text color").c_str()),
 						{
 							ImVec4 textColor = config->overlayInfo.textCol;
 							if (ImGui::ColorEdit3("##ncTxtCol", &textColor.x))
@@ -1132,31 +969,32 @@ void SettingsDialog::DrawVisualTab()
 					END_SECTION;
 				}
 
-				SECTION_HEADER("Fields");
-				ImGui::TextDisabled("Fields marked with an asterisk (*) are omitted from video renders.");
+				SECTION_HEADER(T("dialog.settings.visual.counter.fields", "Fields").c_str());
+				ImGui::TextDisabled("%s", T("dialog.settings.visual.counter.fields.help",
+					"Fields marked with an asterisk (*) are omitted from video renders.").c_str());
 				ImGui::Spacing();
 
 				BEGIN_SECTION("##nc_fields")
 				{
 					ImGui::TableNextRow();
-					ImGui::TableSetColumnIndex(0); ImGui::Checkbox("Tick", &counter->tick.shown);
-					ImGui::TableSetColumnIndex(1); ImGui::Checkbox("Time", &counter->timeSeconds.shown);
+					ImGui::TableSetColumnIndex(0); ImGui::Checkbox(T("counter.tick", "Tick").c_str(), &counter->tick.shown);
+					ImGui::TableSetColumnIndex(1); ImGui::Checkbox(T("counter.time", "Time").c_str(), &counter->timeSeconds.shown);
 
 					ImGui::TableNextRow();
-					ImGui::TableSetColumnIndex(0); ImGui::Checkbox("BPM", &counter->bpm.shown);
-					ImGui::TableSetColumnIndex(1); ImGui::Checkbox("Notes", &counter->notesPassed.shown);
+					ImGui::TableSetColumnIndex(0); ImGui::Checkbox(T("counter.bpm", "BPM").c_str(), &counter->bpm.shown);
+					ImGui::TableSetColumnIndex(1); ImGui::Checkbox(T("counter.notes", "Notes").c_str(), &counter->notesPassed.shown);
 
 					ImGui::TableNextRow();
-					ImGui::TableSetColumnIndex(0); ImGui::Checkbox("NPS", &counter->notesPerSecond.shown);
-					ImGui::TableSetColumnIndex(1); ImGui::Checkbox("Polyphony", &counter->polyphony.shown);
+					ImGui::TableSetColumnIndex(0); ImGui::Checkbox(T("counter.nps", "NPS").c_str(), &counter->notesPerSecond.shown);
+					ImGui::TableSetColumnIndex(1); ImGui::Checkbox(T("counter.poly", "Polyphony").c_str(), &counter->polyphony.shown);
 
 					END_SECTION;
 				}
 
-				SECTION_HEADER("Graph");
-				ImGui::TextDisabled(
+				SECTION_HEADER(T("dialog.settings.visual.counter.graph", "Graph").c_str());
+				ImGui::TextDisabled("%s", T("dialog.settings.visual.counter.graph.help",
 					"A scrolling line graph of NPS (red) and polyphony (cyan), drawn on the left by default. "
-					"Its numbers use the font chosen above.");
+					"Its numbers use the font chosen above.").c_str());
 				ImGui::Spacing();
 
 				BEGIN_SECTION("##nc_graph")
@@ -1165,24 +1003,26 @@ void SettingsDialog::DrawVisualTab()
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Show graph",
-							"Draw the NPS/polyphony graph overlay. It follows the note counter's values, so the "
-							"multiplier affects it too unless you turn that off in the Mod tab."
+							T("dialog.settings.visual.counter.graph.show", "Show graph").c_str(),
+							T("dialog.settings.visual.counter.graph.show.tooltip",
+								"Draw the NPS/polyphony graph overlay. It follows the note counter's values, so the "
+								"multiplier affects it too unless you turn that off in the Mod tab.").c_str()
 						),
 						ImGui::Checkbox("##showGraph", &config->graph.enabled);
 					);
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Separate lines",
-							"Draw NPS and polyphony as two stacked graphs - NPS on top, polyphony below - each "
-							"scaling to its own data, instead of overlaying both on one shared axis."
+							T("dialog.settings.visual.counter.graph.separate", "Separate lines").c_str(),
+							T("dialog.settings.visual.counter.graph.separate.tooltip",
+								"Draw NPS and polyphony as two stacked graphs - NPS on top, polyphony below - each "
+								"scaling to its own data, instead of overlaying both on one shared axis.").c_str()
 						),
 						ImGui::Checkbox("##graphSeparate", &config->graph.separate);
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("NPS color"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.graph.nps", "NPS color").c_str()),
 						{
 							ImVec4 npsColor = config->graph.npsColor;
 							if (ImGui::ColorEdit3("##graphNpsColor", &npsColor.x))
@@ -1191,7 +1031,7 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Polyphony color"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.graph.poly", "Polyphony color").c_str()),
 						{
 							ImVec4 polyColor = config->graph.polyColor;
 							if (ImGui::ColorEdit3("##graphPolyColor", &polyColor.x))
@@ -1201,31 +1041,31 @@ void SettingsDialog::DrawVisualTab()
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Position",
-							"Which side of the screen the graph hugs."
+							T("dialog.settings.visual.counter.graph.position", "Position").c_str(),
+							T("dialog.settings.visual.counter.graph.position.tooltip", "Which side of the screen the graph hugs.").c_str()
 						),
 						{
 							const NoteCounterAlignment graphAlignment = config->graph.alignment;
 
-							if (ImGui::RadioButton("Left##graphAlign", graphAlignment == NoteCounterAlignment::TopLeft))
+							if (ImGui::RadioButton((T("dialog.settings.visual.counter.graph.left", "Left") + "##graphAlign").c_str(), graphAlignment == NoteCounterAlignment::TopLeft))
 								config->graph.alignment = NoteCounterAlignment::TopLeft;
 
 							ImGui::SameLine();
 
-							if (ImGui::RadioButton("Center##graphAlign", graphAlignment == NoteCounterAlignment::TopCenter))
+							if (ImGui::RadioButton((T("dialog.settings.visual.counter.graph.center", "Center") + "##graphAlign").c_str(), graphAlignment == NoteCounterAlignment::TopCenter))
 								config->graph.alignment = NoteCounterAlignment::TopCenter;
 
 							ImGui::SameLine();
 
-							if (ImGui::RadioButton("Right##graphAlign", graphAlignment == NoteCounterAlignment::TopRight))
+							if (ImGui::RadioButton((T("dialog.settings.visual.counter.graph.right", "Right") + "##graphAlign").c_str(), graphAlignment == NoteCounterAlignment::TopRight))
 								config->graph.alignment = NoteCounterAlignment::TopRight;
 						}
 					);
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Seconds shown",
-							"How much history stays on screen before it scrolls off."
+							T("dialog.settings.visual.counter.graph.seconds", "Seconds shown").c_str(),
+							T("dialog.settings.visual.counter.graph.seconds.tooltip", "How much history stays on screen before it scrolls off.").c_str()
 						),
 						{
 							ImGui::SetNextItemWidth(-1.0f);
@@ -1235,9 +1075,10 @@ void SettingsDialog::DrawVisualTab()
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Zoom-out min",
-							"How quickly the y-axis comes back down when a peak scrolls off the left edge, for a "
-							"short graph. A taller graph takes longer, up to the max below."
+							T("dialog.settings.visual.counter.graph.zoommin", "Zoom-out min").c_str(),
+							T("dialog.settings.visual.counter.graph.zoommin.tooltip",
+								"How quickly the y-axis comes back down when a peak scrolls off the left edge, for a "
+								"short graph. A taller graph takes longer, up to the max below.").c_str()
 						),
 						{
 							ImGui::SetNextItemWidth(-1.0f);
@@ -1249,8 +1090,8 @@ void SettingsDialog::DrawVisualTab()
 
 					SECTION_ENTRY(
 						TABLE_LABEL_TOOLTIP(
-							"Zoom-out max",
-							"How slowly the y-axis comes back down for a very tall graph."
+							T("dialog.settings.visual.counter.graph.zoommax", "Zoom-out max").c_str(),
+							T("dialog.settings.visual.counter.graph.zoommax.tooltip", "How slowly the y-axis comes back down for a very tall graph.").c_str()
 						),
 						{
 							ImGui::SetNextItemWidth(-1.0f);
@@ -1261,7 +1102,7 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Width"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.graph.width", "Width").c_str()),
 						{
 							ImGui::SetNextItemWidth(-1.0f);
 							ImGui::SliderFloat("##graphWidth", &config->graph.widthFraction, 0.1f, 1.0f, "%.2f of screen");
@@ -1269,7 +1110,7 @@ void SettingsDialog::DrawVisualTab()
 					);
 
 					SECTION_ENTRY(
-						SECTION_LABEL("Height"),
+						SECTION_LABEL(T("dialog.settings.visual.counter.graph.height", "Height").c_str()),
 						{
 							ImGui::SetNextItemWidth(-1.0f);
 							ImGui::SliderFloat("##graphHeight", &config->graph.heightFraction, 0.1f, 1.0f, "%.2f of screen");
@@ -1288,6 +1129,8 @@ void SettingsDialog::DrawVisualTab()
 void SettingsDialog::DrawAudioTab()
 {
 	MIDIAudio* midiAudio = app->GetMIDIAudio();
+	Localization* localization = app->GetLocalization();
+	auto T = [&](const char* key, const char* fallback) { return localization->Get(key, fallback); };
 
 	// ImGui::Text("Audio Engine");
 	BEGIN_SECTION("##audioEngine")
@@ -1296,9 +1139,10 @@ void SettingsDialog::DrawAudioTab()
 
 		SECTION_ENTRY(
 			TABLE_LABEL_TOOLTIP(
-				"Audio engine",
-				"Prerendered renders the song ahead of playback; Maestro synthesises its notes live "
-				"inside Comet."
+				T("dialog.settings.audio.engine", "Audio engine").c_str(),
+				T("dialog.settings.audio.engine.tooltip",
+					"Prerendered renders the song ahead of playback; Maestro synthesises its notes live "
+					"inside Comet.").c_str()
 			),
 			{
 				AudioEngineList& engineList = midiAudio->GetEngineList();
@@ -1344,7 +1188,7 @@ void SettingsDialog::DrawAudioTab()
 		END_SECTION;
 	}
 	
-	if (ImGui::CollapsingHeader("Engine Settings", ImGuiTreeNodeFlags_DefaultOpen))
+	if (ImGui::CollapsingHeader(T("dialog.settings.audio.settings", "Engine Settings").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		midiAudio->GetCurrentEngine()->RenderSettings();
 	}
@@ -1353,54 +1197,59 @@ void SettingsDialog::DrawAudioTab()
 void SettingsDialog::DrawMIDITab()
 {
 	auto* config = app->GetConfig();
+	Localization* localization = app->GetLocalization();
+	auto T = [&](const char* key, const char* fallback) { return localization->Get(key, fallback); };
 
 	BEGIN_SECTION("##midiSettings")
 	{
 		SETUP_SECTION;
 
 		SECTION_ENTRY(
-			SECTION_LABEL("MIDI loading threads"),
+			SECTION_LABEL(T("dialog.settings.midi.threads", "MIDI loading threads").c_str()),
 			{
-				if (ImGui::RadioButton("Single-threaded", !config->midi.multithreadedLoading))
+				if (ImGui::RadioButton(T("dialog.settings.midi.threads.0", "Single-threaded").c_str(), !config->midi.multithreadedLoading))
 					config->midi.multithreadedLoading = false;
 
-				if (ImGui::RadioButton("Multi-threaded", config->midi.multithreadedLoading))
+				if (ImGui::RadioButton(T("dialog.settings.midi.threads.1", "Multi-threaded").c_str(), config->midi.multithreadedLoading))
 					config->midi.multithreadedLoading = true;
 			}
 		);
 
 		SECTION_ENTRY(
-			SECTION_LABEL("Time-based loading"),
+			SECTION_LABEL(T("dialog.settings.midi.time", "Time-based loading").c_str()),
 			{ ImGui::Checkbox("##timebasedLoading", &config->midi.timeBasedLoading); }
 		);
 
 		SECTION_ENTRY(
 			TABLE_LABEL_TOOLTIP(
-				"Deduplicate layers and tracks",
-				"Repeated layers and repeated tracks are decoded once while every represented note is "
-				"still loaded, so the song is unchanged and large layered files open faster."
+				T("dialog.settings.midi.dedupe", "Deduplicate layers and tracks").c_str(),
+				T("dialog.settings.midi.dedupe.tooltip",
+					"Repeated layers and repeated tracks are decoded once while every represented note is "
+					"still loaded, so the song is unchanged and large layered files open faster.").c_str()
 			),
 			{ ImGui::Checkbox("##deduplicateLayers", &config->midi.deduplicateLayers); }
 		);
 
 		SECTION_ENTRY(
 			TABLE_LABEL_TOOLTIP(
-				"MIDI file",
-				"The song that is drawn, played and listened to. Open it here or from File > Open."
+				T("dialog.settings.midi.file", "MIDI file").c_str(),
+				T("dialog.settings.midi.file.tooltip",
+					"The song that is drawn, played and listened to. Open it here or from File > Open.").c_str()
 			),
 			{
 				const std::string& midiPath = app->GetLoadedMIDIPath();
-				ImGui::TextWrapped("%s", midiPath.empty() ? "(none)" : midiPath.c_str());
-				if (ImGui::Button("Open..."))
+				ImGui::TextWrapped("%s", midiPath.empty() ? T("dialog.settings.midi.file.none", "(none)").c_str() : midiPath.c_str());
+				if (ImGui::Button(T("dialog.settings.midi.file.open", "Open...").c_str()))
 					app->GetMainWindow()->OpenMIDIDialog();
 			}
 		);
 
 		SECTION_ENTRY(
 			TABLE_LABEL_TOOLTIP(
-				"Remember settings per file",
-				"When enabled, the renderer options and key range are stored for the current MIDI and "
-				"restored the next time that exact path is opened. Off by default."
+				T("dialog.settings.midi.remember", "Remember settings per file").c_str(),
+				T("dialog.settings.midi.remember.tooltip",
+					"When enabled, the renderer options and key range are stored for the current MIDI and "
+					"restored the next time that exact path is opened. Off by default.").c_str()
 			),
 			{
 				ImGui::Checkbox("##rememberFilePresets", &config->rememberFilePresets);
@@ -1409,15 +1258,16 @@ void SettingsDialog::DrawMIDITab()
 
 		SECTION_ENTRY(
 			TABLE_LABEL_TOOLTIP(
-				"CJCMCG note source",
-				"An optional .CJCMCG chart. When loaded, the note counter and the graph count this chart's "
-				"note timeline instead of the MIDI's notes, while the MIDI keeps being drawn and played."
+				T("dialog.settings.midi.chart", "CJCMCG note source").c_str(),
+				T("dialog.settings.midi.chart.tooltip",
+					"An optional .CJCMCG chart. When loaded, the note counter and the graph count this chart's "
+					"note timeline instead of the MIDI's notes, while the MIDI keeps being drawn and played.").c_str()
 			),
 			{
 				const std::string& chartPath = app->GetCounterSourcePath();
-				ImGui::TextWrapped("%s", chartPath.empty() ? "(none - counter follows the MIDI)" : chartPath.c_str());
+				ImGui::TextWrapped("%s", chartPath.empty() ? T("dialog.settings.midi.chart.none", "(none - counter follows the MIDI)").c_str() : chartPath.c_str());
 
-				if (ImGui::Button("Browse..."))
+				if (ImGui::Button(T("widget.file.browse", "Browse...").c_str()))
 				{
 					std::string path;
 					if (Utils::ChooseFile(path, "cjcmcg"))
@@ -1426,13 +1276,13 @@ void SettingsDialog::DrawMIDITab()
 
 				ImGui::SameLine();
 				ImGui::BeginDisabled(chartPath.empty());
-				if (ImGui::Button("Clear"))
+				if (ImGui::Button(T("dialog.settings.midi.chart.clear", "Clear").c_str()))
 					app->ClearCounterSource();
 				ImGui::EndDisabled();
 
 				const CJCMCGChart* chart = app->GetCounterChart();
 				if (chart != nullptr)
-					ImGui::TextDisabled("%s notes over %s ticks",
+					ImGui::TextDisabled(T("dialog.settings.midi.chart.stats", "%s notes over %s ticks").c_str(),
 						Utils::FormatWithCommas(chart->totalNotes).c_str(),
 						Utils::FormatWithCommas((unsigned long long)chart->tickCount).c_str());
 			}
@@ -1445,6 +1295,8 @@ void SettingsDialog::DrawMIDITab()
 void SettingsDialog::DrawModTab()
 {
 	MIDIPlayerConfig* config = app->GetConfig();
+	Localization* localization = app->GetLocalization();
+	auto T = [&](const char* key, const char* fallback) { return localization->Get(key, fallback); };
 
 	MIDISequence* seq = app->GetRendererSequence();
 	const uint64_t totalNotes = seq != nullptr ? (uint64_t)std::max<long long>(0LL, seq->GetNotes()) : 0;
@@ -1474,12 +1326,11 @@ void SettingsDialog::DrawModTab()
 			multiplierTargetActive = false;
 		}
 
-		ImGui::TextWrapped(
+		ImGui::TextWrapped("%s", T("dialog.settings.mod.intro",
 			"The note multiplier inflates the numbers shown by the note counter overlay. "
-			"Actual notes, rendering and audio are left untouched - this is purely cosmetic."
-		);
+			"Actual notes, rendering and audio are left untouched - this is purely cosmetic.").c_str());
 		ImGui::Spacing();
-		ImGui::TextDisabled("displayed = (notes - melody) x multiplier + melody");
+		ImGui::TextDisabled("%s", T("dialog.settings.mod.formula", "displayed = (notes - melody) x multiplier + melody").c_str());
 
 		ImGui::Spacing();
 		ImGui::Separator();
@@ -1491,16 +1342,16 @@ void SettingsDialog::DrawModTab()
 
 			SECTION_ENTRY(
 				TABLE_LABEL_TOOLTIP(
-					"Enable multiplier",
-					"When disabled, the counter shows the real note, NPS and polyphony values."
+					T("dialog.settings.mod.enable", "Enable multiplier").c_str(),
+					T("dialog.settings.mod.enable.tooltip", "When disabled, the counter shows the real note, NPS and polyphony values.").c_str()
 				),
 				ImGui::Checkbox("##multiplierEnabled", &config->multiplier.enabled);
 			);
 
 			SECTION_ENTRY(
 				TABLE_LABEL_TOOLTIP(
-					"Multiplier",
-					"Decimal factor applied to every note past the melody. Very large values (a googol and beyond) are supported."
+					T("dialog.settings.mod.factor", "Multiplier").c_str(),
+					T("dialog.settings.mod.factor.tooltip", "Decimal factor applied to every note past the melody. Very large values (a googol and beyond) are supported.").c_str()
 				),
 				{
 					if (!multiplierInputActive)
@@ -1527,8 +1378,8 @@ void SettingsDialog::DrawModTab()
 
 			SECTION_ENTRY(
 				TABLE_LABEL_TOOLTIP(
-					"Target note count",
-					"Type the count you want the counter to reach. The multiplier above is solved for the currently loaded MIDI (rounded to the nearest whole factor)."
+					T("dialog.settings.mod.target", "Target note count").c_str(),
+					T("dialog.settings.mod.target.tooltip", "Type the count you want the counter to reach. The multiplier above is solved for the currently loaded MIDI (rounded to the nearest whole factor).").c_str()
 				),
 				{
 					// While the box isn't being edited it mirrors the count the current multiplier projects,
@@ -1549,7 +1400,7 @@ void SettingsDialog::DrawModTab()
 					ImGui::SetNextItemWidth(-1.0f);
 					if (ImGui::InputTextWithHint(
 						"##targetCount",
-						"e.g. 93000000",
+						T("dialog.settings.mod.target.hint", "e.g. 93000000").c_str(),
 						multiplierTargetInput,
 						sizeof(multiplierTargetInput),
 						ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_AutoSelectAll))
@@ -1608,19 +1459,23 @@ void SettingsDialog::DrawModTab()
 
 						if (!mirrorsProjection && target.size() > MAX_COUNTER_DIGITS)
 						{
-							ImGui::TextColored(WARNING_COLOR, "Too many digits - the counter can't reach past %zu.", MAX_COUNTER_DIGITS);
+							ImGui::TextColored(WARNING_COLOR, T("dialog.settings.mod.target.toomany",
+								"Too many digits - the counter can't reach past %zu.").c_str(), MAX_COUNTER_DIGITS);
 						}
 						else if (!mirrorsProjection && !target.empty() && Utils::BigDivU64(Utils::BigSubU64(target, melody), farmingNotes, nullptr) == "0")
 						{
 							if (excludedNotes > 0)
-								ImGui::TextColored(WARNING_COLOR, "%s of this MIDI's %s notes are left out of the multiplier, so that target is too low.", Utils::FormatWithCommas(excludedNotes).c_str(), Utils::FormatWithCommas(totalNotes).c_str());
+								ImGui::TextColored(WARNING_COLOR, T("dialog.settings.mod.target.tooexcluded",
+									"%s of this MIDI's %s notes are left out of the multiplier, so that target is too low.").c_str(),
+									Utils::FormatWithCommas(excludedNotes).c_str(), Utils::FormatWithCommas(totalNotes).c_str());
 							else
-								ImGui::TextColored(WARNING_COLOR, "This MIDI already has %s notes, so 1x is as close as it gets.", Utils::FormatWithCommas(totalNotes).c_str());
+								ImGui::TextColored(WARNING_COLOR, T("dialog.settings.mod.target.already",
+									"This MIDI already has %s notes, so 1x is as close as it gets.").c_str(), Utils::FormatWithCommas(totalNotes).c_str());
 						}
 						else
 						{
 							ImGui::TextDisabled(
-								"Multiplier %s  ->  counter reaches %s",
+								T("dialog.settings.mod.target.result", "Multiplier %s  ->  counter reaches %s").c_str(),
 								PrettyDigits(config->multiplier.value).c_str(),
 								PrettyDigits(reaches).c_str()
 							);
@@ -1628,15 +1483,15 @@ void SettingsDialog::DrawModTab()
 					}
 					else if (totalNotes > 0)
 					{
-						ImGui::TextDisabled("Nothing to multiply: the tracks you kept are all within the melody.");
+						ImGui::TextDisabled("%s", T("dialog.settings.mod.target.nothing", "Nothing to multiply: the tracks you kept are all within the melody.").c_str());
 					}
 				}
 			);
 
 			SECTION_ENTRY(
 				TABLE_LABEL_TOOLTIP(
-					"Melody notes",
-					"Leading notes that are NOT multiplied. NPS and polyphony also stay realistic while these are playing; only the farming notes (total - melody) get multiplied."
+					T("dialog.settings.mod.melody", "Melody notes").c_str(),
+					T("dialog.settings.mod.melody.tooltip", "Leading notes that are NOT multiplied. NPS and polyphony also stay realistic while these are playing; only the farming notes (total - melody) get multiplied.").c_str()
 				),
 				{
 					int melodyValue = (int)config->multiplier.melodyNotes;
@@ -1648,8 +1503,8 @@ void SettingsDialog::DrawModTab()
 
 			SECTION_ENTRY(
 				TABLE_LABEL_TOOLTIP(
-					"NPS/Poly boost threshold",
-					"After the melody has finished, only boost NPS and polyphony once they climb above this value (farming detected). 0 = always boost, whatever the note count. Notes from tracks you unticked below are never boosted, however high the rates get."
+					T("dialog.settings.mod.threshold", "NPS/Poly boost threshold").c_str(),
+					T("dialog.settings.mod.threshold.tooltip", "After the melody has finished, only boost NPS and polyphony once they climb above this value (farming detected). 0 = always boost, whatever the note count. Notes from tracks you unticked below are never boosted, however high the rates get.").c_str()
 				),
 				{
 					int threshold = (int)config->multiplier.npsPolyBoostThreshold;
@@ -1661,10 +1516,11 @@ void SettingsDialog::DrawModTab()
 
 			SECTION_ENTRY(
 				TABLE_LABEL_TOOLTIP(
-					"Multiply graph",
-					"When on, the Graph overlay's NPS and polyphony lines are inflated by the multiplier too, "
-					"so the graph matches the counter. Turn it off to keep the graph showing the real rates "
-					"while the counter keeps farming."
+					T("dialog.settings.mod.multiplygraph", "Multiply graph").c_str(),
+					T("dialog.settings.mod.multiplygraph.tooltip",
+						"When on, the Graph overlay's NPS and polyphony lines are inflated by the multiplier too, "
+						"so the graph matches the counter. Turn it off to keep the graph showing the real rates "
+						"while the counter keeps farming.").c_str()
 				),
 				ImGui::Checkbox("##multiplyGraph", &config->multiplier.multiplyGraph);
 			);
@@ -1673,29 +1529,28 @@ void SettingsDialog::DrawModTab()
 		}
 
 		ImGui::Spacing();
-		SECTION_HEADER("Tracks the multiplier applies to");
+		SECTION_HEADER(T("dialog.settings.mod.tracks", "Tracks the multiplier applies to").c_str());
 
 		if (seq == nullptr || trackTotals.empty())
 		{
-			ImGui::TextDisabled("Load a MIDI to choose which tracks get multiplied.");
+			ImGui::TextDisabled("%s", T("dialog.settings.mod.tracks.empty", "Load a MIDI to choose which tracks get multiplied.").c_str());
 		}
 		else
 		{
-			ImGui::TextWrapped(
+			ImGui::TextWrapped("%s", T("dialog.settings.mod.tracks.help",
 				"Untick a track and its notes are added back at 1x in every row - notes, NPS and "
-				"polyphony - so a melody or a solo can stay realistic while the rest of the song runs away."
-			);
+				"polyphony - so a melody or a solo can stay realistic while the rest of the song runs away.").c_str());
 			ImGui::Spacing();
 
 			const std::size_t multipliedTracks = trackTotals.size() - std::min(trackTotals.size(), config->multiplier.unmultipliedTracks.size());
-			ImGui::Text("Multiplied: %zu/%zu tracks", multipliedTracks, trackTotals.size());
+			ImGui::Text(T("dialog.settings.mod.tracks.count", "Multiplied: %zu/%zu tracks").c_str(), multipliedTracks, trackTotals.size());
 
-			if (ImGui::SmallButton("Multiply all"))
+			if (ImGui::SmallButton(T("dialog.settings.mod.tracks.all", "Multiply all").c_str()))
 				config->multiplier.unmultipliedTracks.clear();
 
 			ImGui::SameLine();
 
-			if (ImGui::SmallButton("Multiply none"))
+			if (ImGui::SmallButton(T("dialog.settings.mod.tracks.none", "Multiply none").c_str()))
 			{
 				config->multiplier.unmultipliedTracks.clear();
 				for (std::size_t track = 0; track < trackTotals.size(); track++)
@@ -1717,7 +1572,7 @@ void SettingsDialog::DrawModTab()
 						? seq->noteTrackNames[track]
 						: std::string();
 
-					const std::string label = TrackLabel(track, name);
+					const std::string label = TrackLabel(T("dialog.settings.mod.track", "Track"), track, name);
 					const std::string checkboxId = "##multiplyTrack" + std::to_string(track);
 
 					SECTION_ENTRY(
@@ -1727,7 +1582,7 @@ void SettingsDialog::DrawModTab()
 								config->multiplier.SetTrackMultiplied(trackIndex, multiplied);
 
 							ImGui::SameLine();
-							ImGui::TextDisabled("%s notes", Utils::FormatWithCommas(trackTotals[track]).c_str());
+							ImGui::TextDisabled(T("dialog.settings.mod.track.notes", "%s notes").c_str(), Utils::FormatWithCommas(trackTotals[track]).c_str());
 						}
 					);
 				}
@@ -1737,38 +1592,37 @@ void SettingsDialog::DrawModTab()
 		}
 
 		ImGui::Spacing();
-		SECTION_HEADER("Multiplier presets");
+		SECTION_HEADER(T("dialog.settings.mod.presets", "Multiplier presets").c_str());
 
-		ImGui::Checkbox("Randomise preset values", &config->multiplier.randomizePresets);
-		ImGui::SetItemTooltip(
+		ImGui::Checkbox(T("dialog.settings.mod.presets.randomise", "Randomise preset values").c_str(), &config->multiplier.randomizePresets);
+		ImGui::SetItemTooltip("%s", T("dialog.settings.mod.presets.randomise.tooltip",
 			"Clicking a preset then hands back a random number of that size instead of a round 1 "
 			"followed by zeros, so the counter reads like a real note count. Click a preset again to "
-			"re-roll it."
-		);
+			"re-roll it.").c_str());
 
 		ImGui::SameLine();
 
-		if (ImGui::SmallButton("Re-roll"))
+		if (ImGui::SmallButton(T("dialog.settings.mod.presets.reroll", "Re-roll").c_str()))
 		{
 			// Re-rolling keeps the current size, so the matching preset doesn't have to be hunted for.
 			config->multiplier.value = Utils::RandomDecimalDigits(SignificantDigits(config->multiplier.value));
 			config->multiplier.enabled = true;
 		}
-		ImGui::SetItemTooltip("Replace the multiplier with a fresh random number of the same size.");
+		ImGui::SetItemTooltip("%s", T("dialog.settings.mod.presets.reroll.tooltip", "Replace the multiplier with a fresh random number of the same size.").c_str());
 
 		ImGui::Spacing();
 
-		struct Preset { const char* name; std::string digits; bool randomizable; };
+		struct Preset { const char* key; const char* name; std::string digits; bool randomizable; };
 		static const Preset presets[] = {
-			{ "65,522",              "65522",   true },
-			{ "1 million",           Pow10(6),  true },
-			{ "1 trillion",          Pow10(12), true },
-			{ "10^20",               Pow10(20), true },
-			{ "10^50",               Pow10(50), true },
-			{ "googol (10^100)",     Pow10(100), true },
-			{ "centillion (10^303)", Pow10(303), true },
+			{ "dialog.settings.mod.preset.65522",     "65,522",              "65522",   true },
+			{ "dialog.settings.mod.preset.million",   "1 million",           Pow10(6),  true },
+			{ "dialog.settings.mod.preset.trillion",  "1 trillion",          Pow10(12), true },
+			{ "dialog.settings.mod.preset.e20",       "10^20",               Pow10(20), true },
+			{ "dialog.settings.mod.preset.e50",       "10^50",               Pow10(50), true },
+			{ "dialog.settings.mod.preset.googol",    "googol (10^100)",     Pow10(100), true },
+			{ "dialog.settings.mod.preset.centillion", "centillion (10^303)", Pow10(303), true },
 			// Randomising the off switch would defeat the point of it.
-			{ "Disabled (1)",        "1",        false },
+			{ "dialog.settings.mod.preset.disabled",  "Disabled (1)",        "1",        false },
 		};
 
 		for (const Preset& preset : presets)
@@ -1781,7 +1635,7 @@ void SettingsDialog::DrawModTab()
 				? config->multiplier.value.size() == preset.digits.size()
 				: config->multiplier.value == preset.digits;
 
-			std::string label = preset.name;
+			std::string label = T(preset.key, preset.name);
 			if (totalNotes > 0)
 			{
 				// Preview the size that is actually in the box when this is the selected one.
@@ -1812,17 +1666,52 @@ void SettingsDialog::DrawModTab()
 		if (totalNotes > 0)
 		{
 			const std::string digits = NoteMultiplier::CountDigits(config, totalNotes, excludedNotes);
-			ImGui::Text("Loaded MIDI: %s notes", Utils::FormatWithCommas(totalNotes).c_str());
-			ImGui::Text("Counter will show: %s", Utils::FormatWithCommas(digits).c_str());
+			ImGui::Text(T("dialog.settings.mod.summary.loaded", "Loaded MIDI: %s notes").c_str(), Utils::FormatWithCommas(totalNotes).c_str());
+			ImGui::Text(T("dialog.settings.mod.summary.show", "Counter will show: %s").c_str(), Utils::FormatWithCommas(digits).c_str());
 			ImGui::TextDisabled("(~%s)", Utils::AbbreviateBigNumber(digits).c_str());
 
 			if (excludedNotes > 0)
-				ImGui::TextDisabled("%s of those notes are left out of the multiplier.", Utils::FormatWithCommas(excludedNotes).c_str());
+				ImGui::TextDisabled(T("dialog.settings.mod.summary.excluded", "%s of those notes are left out of the multiplier.").c_str(), Utils::FormatWithCommas(excludedNotes).c_str());
 		}
 		else
 		{
-			ImGui::TextDisabled("Load a MIDI to preview the resulting note count.");
+			ImGui::TextDisabled("%s", T("dialog.settings.mod.summary.empty", "Load a MIDI to preview the resulting note count.").c_str());
 		}
+		ImGui::Spacing();
+
+		Comet::UI::Layout::ForumLayout introCardLayout("##introCard", 160.0f);
+		introCardLayout.AddHeader(T("dialog.settings.mod.introcard", "Intro card").c_str());
+
+		introCardLayout.AddField("introEnabled", T("dialog.settings.mod.introcard.enabled", "Enabled").c_str(),
+			[&] { ImGui::Checkbox("##introEnabled", &config->introCard.enabled); });
+
+		introCardLayout.AddField("introPreview", T("dialog.settings.mod.introcard.preview", "Show in preview").c_str(),
+			[&] { ImGui::Checkbox("##introPreview", &config->introCard.showInPreview); });
+
+		if (Comet::UI::Layout::SliderFloatField(introCardLayout, "introDuration",
+			T("dialog.settings.mod.introcard.duration", "Duration").c_str(),
+			T("dialog.settings.mod.introcard.duration.tooltip", "Nominal card length.").c_str(),
+			config->introCard.duration, 1.0f, 10.0f))
+			config->introCard.duration = std::clamp(config->introCard.duration, 1.0f, 10.0f);
+
+		introCardLayout.AddField("introAccent", T("dialog.settings.mod.introcard.accent", "Accent").c_str(),
+			[&] { ImGui::ColorEdit4("##introAccent", (float*)&config->introCard.accent,
+				ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar); });
+
+		introCardLayout.AddField("introArtwork", T("dialog.settings.mod.introcard.artwork", "Artwork").c_str(),
+			[&]
+			{
+				char path[512];
+				std::snprintf(path, sizeof(path), "%s", config->introCard.artworkPath.c_str());
+				if (ImGui::InputText("##introArtwork", path, sizeof(path)))
+					config->introCard.artworkPath = path;
+
+				ImGui::SameLine();
+				if (ImGui::SmallButton(T("dialog.settings.mod.introcard.clear", "Clear").c_str()))
+					config->introCard.artworkPath.clear();
+			});
+
+		ImGui::TextDisabled("%s", T("dialog.settings.mod.introcard.artwork.hint", "Artwork is drawn faintly behind the card text (PNG/JPG).").c_str());
 	}
 	ImGui::EndChild();
 }

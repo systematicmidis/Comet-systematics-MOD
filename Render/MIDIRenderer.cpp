@@ -1,4 +1,8 @@
+#include "GPUImage.h"
+#include "./RenderEngine/Shaders.h"
+#include "./RenderEngine/Buffers.h"
 #include "MIDIRenderer.h"
+
 #include "Comet.h"
 #include "Render/Renderer/PrimitiveShaders.h"
 #include "../App/MIDIApp.h"
@@ -10,10 +14,14 @@
 #include "Utils.h"
 #include <algorithm>
 #include "App/Dialog/DialogMacros.h"
+#include "App/UI/Layout/ForumLayout.h"
+
+namespace
+{
+	using namespace Comet::UI::Layout;
 
 #pragma region Shaders
-
-static constexpr const char* keyboardvert = R"(#version 330 core
+	static constexpr const char* keyboardvert = R"(#version 330 core
 layout (location = 0) in vec2 aPos;
 
 // instance data
@@ -43,7 +51,7 @@ void main()
 	kWidth = kRight - kLeft;
 })";
 
-static constexpr const char* keyboardfrag = R"(#version 330
+	static constexpr const char* keyboardfrag = R"(#version 330
 
 uniform sampler2D blackKey;
 uniform sampler2D whiteKey;
@@ -149,7 +157,7 @@ void main()
 	fragColor = vec4(texColor, 1.0);
 })";
 
-static constexpr const char* notesvert = R"(#version 330
+	static constexpr const char* notesvert = R"(#version 330
 
 layout (location = 0) in vec2 aPos;
 
@@ -178,7 +186,7 @@ void main()
 	noteHeight = nEnd - nStart;
 })";
 
-static constexpr const char* notesfrag = R"(#version 330
+	static constexpr const char* notesfrag = R"(#version 330
 
 in vec2 uv;
 flat in uint color;
@@ -229,8 +237,8 @@ void main()
 
 	fragColor = vec4(finalColor, 1.0f);
 })";
-
 #pragma endregion
+}
 
 void CheckGLError(const char* label)
 {
@@ -253,7 +261,15 @@ const std::array<unsigned int, 6> QUAD_INDICES = {
 	1, 2, 3
 };
 
-void MIDIRenderer::LoadSequence(std::shared_ptr<MIDISequence> sequence)
+MIDIRenderer::MIDIRenderer(MIDIApp* app) : AbstractMIDIRenderer(app)
+{
+	keyboardData.fill(RenderKeyboardKey());
+	keyMetas.fill(KeyboardMeta());
+}
+
+MIDIRenderer::~MIDIRenderer() = default;
+
+void MIDIRenderer::LoadSequence(MIDISequence* sequence)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
 
@@ -261,17 +277,24 @@ void MIDIRenderer::LoadSequence(std::shared_ptr<MIDISequence> sequence)
 	AbstractMIDIRenderer::LoadSequence(sequence);
 
 	colors.LoadColors();
-	seq = sequence;
-	lastTime = 0;
-
+	
 	for (auto& id : startBlockIDs)
 		id = 0;
+
+	lastTime = 0;
 }
 
 void MIDIRenderer::UnloadSequence()
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
 	AbstractMIDIRenderer::UnloadSequence();
+}
+
+void MIDIRenderer::SetBarColor(float r, float g, float b)
+{
+	if (!initialized) return;
+	ShaderBind bind(*keyboardProgram);
+	keyboardProgram->SetVec3("barColor", glm::vec3(r, g, b));
 }
 
 void MIDIRenderer::LoadResourcePack(std::shared_ptr<ResourcePack> pack, bool loadColors)
@@ -446,30 +469,11 @@ void MIDIRenderer::Initialize()
 
 #pragma endregion
 
-	std::array<KeyboardMeta, MIDI_KEYS> kbMetas;
+	std::array<KeyboardMeta, RENDER_MIDI_KEYS> kbMetas;
 	kbMetas.fill(KeyboardMeta(0, false, false));
-	std::vector<uint8_t> blackIDs;
-	blackIDs.reserve(53);
-	std::vector<uint8_t> whiteIDs;
-	whiteIDs.reserve(75);
-
-	uint8_t keyID = 0;
-	for (int key = 0; key < MIDI_KEYS; key++)
+	for (int key = 0; key < RENDER_MIDI_KEYS; key++)
 	{
-		bool black = KEY_IS_BLACK(key);
-		if (black) blackIDs.push_back(key);
-		else whiteIDs.push_back(key);
-		kbMetas[key].MarkBlack(black);
-	}
-
-	int i = 0;
-	for (auto& white : whiteIDs)
-	{
-		kbIDs[i++] = white;
-	}
-	for (auto& black : blackIDs)
-	{
-		kbIDs[i++] = black;
+		kbMetas[key].MarkBlack(blackArr[key]);
 	}
 
 	// bind textures
@@ -606,14 +610,12 @@ void MIDIRenderer::RenderSettings()
 	{
 		if (ImGui::BeginTabItem("Piano"))
 		{
-			auto colors = config->render.GetBarColor();
-
-			BEGIN_SECTION("##pianoSettings")
 			{
-				SETUP_SECTION;
-
-				SECTION_ENTRY(SECTION_LABEL("Bar color"),
+				ForumLayout layout("##pianoSettings");
+				layout.AddField("##barColor", "Bar color",
+					[&]()
 					{
+						auto colors = config->render.GetBarColor();
 						float barColor[3]{ colors.x, colors.y, colors.z };
 						if (ImGui::ColorEdit3("##barColor", barColor))
 						{
@@ -621,8 +623,6 @@ void MIDIRenderer::RenderSettings()
 							SetBarColor(barColor[0], barColor[1], barColor[2]);
 						}
 					});
-
-				END_SECTION;
 			}
 
 			ImGui::EndTabItem();
@@ -700,18 +700,18 @@ void MIDIRenderer::CalcKeyPosAndWidth()
 	int keyFirst = config->render.GetKeyFirst();
 	int keyLast = config->render.GetKeyLast();
 
-	float rawPos[MIDI_KEYS];
-	float rawWidth[MIDI_KEYS];
+	float rawPos[RENDER_MIDI_KEYS];
+	float rawWidth[RENDER_MIDI_KEYS];
 	float pos = 0.0f;
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 	{
 		rawPos[i] = pos;
 		pos += keyPosDiff[i % 12];
 	}
 	int lastIdxWhiteUnit = -1;
-	for (int j = 0; j < MIDI_KEYS; j++)
+	for (int j = 0; j < RENDER_MIDI_KEYS; j++)
 	{
-		if (KEY_IS_BLACK(j))
+		if (blackArr[j])
 		{
 			rawWidth[j] = 75.0f / 115.0f; // black key width relative to a white key step
 		}
@@ -738,13 +738,13 @@ void MIDIRenderer::CalcKeyPosAndWidth()
 	keyboardHeight = std::max(keyboardHeightBlack, keyboardHeightWhite) + 1.0f / float(height);
 
 	float firstKeyPos = rawPos[keyFirst] * noteWidth;
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 		keyPos[i] = (rawPos[i] * noteWidth - firstKeyPos) / (float)width;
 
 	int lastIdxWhite = -1;
-	for (int j = 0; j < MIDI_KEYS; j++)
+	for (int j = 0; j < RENDER_MIDI_KEYS; j++)
 	{
-		if (KEY_IS_BLACK(j))
+		if (blackArr[j])
 			keyWidth[j] = noteWidthBlack / (float)width;
 		else
 		{
@@ -754,7 +754,11 @@ void MIDIRenderer::CalcKeyPosAndWidth()
 		}
 	}
 
-	keyWidth[keyLast] = 1.0f - keyPos[keyLast];
+	if (lastIdxWhite != -1)
+		keyWidth[lastIdxWhite] = rawWidth[lastIdxWhite] * noteWidth / (float)width;
+	
+	if (!blackArr[keyLast])
+		keyWidth[keyLast] = 1.0f - keyPos[keyLast];
 
 	float widthScale = (float)(width) / 1280.0f;
 	float unscaledWhiteKeyGap = pack->GetKeyboardInfo()->whiteKeyGap;
@@ -782,9 +786,8 @@ void MIDIRenderer::UpdateKeyboardInstance()
 
 	if (!keyboardDirty) return;
 
-	// for (int i = 0; i < 128; i++)
 	int i = 0;
-	for (uint8_t id : kbIDs)
+	for (size_t id : kbIDs)
 	{
 		float left = keyPos[id];
 		float right = keyPos[id] + keyWidth[id];
@@ -849,7 +852,7 @@ void MIDIRenderer::RenderKeyboard()
 			6,
 			GL_UNSIGNED_INT,
 			nullptr,
-			MIDI_KEYS
+			RENDER_MIDI_KEYS
 		);
 
 		// after drawing reset keyboard state
@@ -866,240 +869,50 @@ void MIDIRenderer::RenderKeyboard()
 
 void MIDIRenderer::RenderNotes()
 {
-	if (!seq) return;
-	std::vector<NoteSequence>& notes = seq->mergedNotes;
-	if (notes.empty()) return;
-	auto* renderView = app->GetRenderView();
-	if (!renderView) return;
+	NoteFrame f;
+	if (!BeginNoteFrame(f)) return;
 
-	size_t notesToRender = 0;
-	double playbackSeconds = app->GetTimer()->Elapsed();
-
-	TempoMap* tempoMap = seq->GetTempoMap();
-	long time = tempoMap->SecsToTicksFromMap(seq->resolution, playbackSeconds);
-	double bpm = tempoMap->GetBPMAtTick(time);
-	noteCounterInfo->tick.value = time >= 0 ? time : 0;
-	noteCounterInfo->timeSeconds.value = playbackSeconds;
-	noteCounterInfo->bpm.value = bpm;
+	const float noteKbHeight = keyboardHeight - 1.0f / (float)height;
 
 	ShaderBind shaderBind(*notesProgram);
-
 	TextureBind noteTextureBind(*textureNote, 0);
 	TextureBind noteBlackTextureBind(*textureNoteBlack, 1);
 	TextureBind noteEdgeTextureBind(*textureNoteEdge, 2);
-
 	VertexArrayBind notesVAOBind(*notesVAO);
 	BufferBind notesIBOBind(*notesIBO);
 	BufferBind notesVBOBind(*notesVBO);
 	BufferBind notesEBOBind(*notesEBO);
-
-	notesProgram->SetFloat("kbHeight", keyboardHeight - 1.0f / (float)height);
+	notesProgram->SetFloat("kbHeight", noteKbHeight);
 	notesProgram->SetFloat("noteBorderWidth", noteBorderWidth);
 
-	size_t noteID = 0;
-	size_t notesPassed = 0;
-	size_t polyphony = 0;
-	size_t batchCount = 0;
+	const double noteAreaPx = (double)height * (1.0 - (double)noteKbHeight);
 
-	const double accTime = isTimeBased ? playbackSeconds : time;
-	const double viewRegion = isTimeBased ? (double)renderView->viewTicks / 1000 : (double)renderView->viewTicks;
-	const double invViewRegion = 1.0 / viewRegion;
-	const double invTimeMultiplier = 1.0 / (double)TIME_BASED_MULTIPLIER;
-
-	double targetTick = accTime; if (isTimeBased) targetTick *= TIME_BASED_MULTIPLIER;
-
-	for (uint8_t id : kbIDs)
-	{
-		uint16_t lastTrack = 0;
-		uint8_t lastChannel = 0;
-		uint32_t lastTick = 0;
-		uint32_t lastGate = 0;
-		uint32_t lastNote = 0;
-
-		const NoteSequence& notesNote = notes[id];
-		const std::vector<NoteBlock>& blocks = seq->noteBlocks[id];
-		if (blocks.empty()) continue;
-
-#pragma region Note block culling
-
-		size_t& blockIndex = startBlockIDs[id];
-		size_t noteBegin = blockIndex * NOTE_BLOCK_SIZE;
-
-		if (lastTime < time)
+	CollectNotes(f, { .noteAreaPx = noteAreaPx, .yBase = noteAreaPx },
+		[&](uint8_t id, uint16_t track, uint8_t channel)
 		{
-			while (blockIndex < blocks.size())
-			{
-				if (blocks[blockIndex].maxBound > targetTick) break;
-				++blockIndex;
-			}
-		}
-		else if (lastTime > time)
+			keyMetas[id].MarkPressed(true);
+			keyMetas[id].color = colors.GetColor(track, channel);
+		});
+
+	size_t noteID = 0, batchCount = 0;
+	ForEachNote(f, [&](const NoteRef& n)
 		{
-			while (blockIndex > 0)
+			renderNotes[noteID++] = RenderNote(
+				keyPos[n.id], keyPos[n.id] + keyWidth[n.id],
+				(float)n.yStart, (float)n.yEnd,
+				colors.GetColor(n.track, n.channel) | (n.isBlack << 24));
+
+			if (noteID >= NOTE_BUFFER_SIZE)
 			{
-				if (blocks[blockIndex - 1].maxBound <= targetTick) break;
-				--blockIndex;
+				UploadNoteBuffer(NOTE_BUFFER_SIZE);
+				if (++batchCount >= NOTES_MAX_BATCHES) { glFlush(); batchCount = 0; }
+				noteID = 0;
 			}
-		}
-		
-		noteBegin = std::min(notesNote.Size(), blockIndex * NOTE_BLOCK_SIZE);
-		notesPassed += noteBegin;
+		});
+	if (noteID != 0) UploadNoteBuffer(noteID);
 
-#pragma endregion
-
-		// actually render each note
-		bool isBlack = blackArr[id];
-		size_t numNotes = notesNote.Size();
-
-		size_t i = noteBegin;
-
-		while (i < numNotes)
-		{
-			const size_t blockIndex = i / NOTE_BLOCK_SIZE;
-			const size_t blockEnd = std::min(numNotes, (blockIndex + 1) * NOTE_BLOCK_SIZE);
-
-			const NoteBlock& currBlock = blocks[blockIndex];
-			double blockMin = currBlock.minBound;
-			double blockMax = currBlock.maxBound;
-
-			if (isTimeBased)
-			{
-				blockMin *= invTimeMultiplier;
-				blockMax *= invTimeMultiplier;
-			}
-
-			if (blockMax <= accTime)
-			{
-				notesPassed += blockEnd - i;
-				i = blockEnd;
-				continue;
-			}
-
-			if (blockMin > accTime + viewRegion) break;
-
-			bool beyondView = false;
-
-			for (; i < blockEnd; ++i)
-			{
-				uint32_t nTick = notesNote.tick[i];
-				uint32_t nGate = notesNote.gate[i];
-				uint8_t nNote = notesNote.GetKey(i);
-				uint16_t nTrack = notesNote.GetTrack(i);
-				uint8_t nChannel = notesNote.GetChannel(i);
-
-				double noteStart = (double)nTick;
-				double noteEnd = (double)(nTick + nGate);
-
-				if (isTimeBased)
-				{
-					noteStart *= invTimeMultiplier;
-					noteEnd *= invTimeMultiplier;
-				}
-
-				if (noteStart > accTime + viewRegion)
-				{
-					beyondView = true;
-					break;
-				}
-
-				if (noteEnd <= accTime)
-				{
-					notesPassed++;
-					continue;
-				}
-				if (noteStart <= accTime)
-				{
-					keyMetas[nNote].MarkPressed(true);
-					keyMetas[nNote].color = colors.GetColor(nTrack, nChannel);
-					keyboardDirty = true;
-					notesPassed++;
-					polyphony++;
-				}
-
-				// skip rendering this note if it's basically the same one lol
-				if (lastNote &&
-					nTick == lastTick &&
-					nNote == lastNote &&
-					nChannel == lastChannel &&
-					nTrack == lastTrack &&
-					nGate == lastGate)
-				{
-					continue;
-				}
-
-				lastTick = nTick;
-				lastNote = nNote;
-				lastChannel = nChannel;
-				lastTrack = nTrack;
-				lastGate = nGate;
-
-				renderNotes[noteID++] = RenderNote(
-					keyPos[id],
-					keyPos[id] + keyWidth[id],
-					(float)((noteStart - accTime) * invViewRegion),
-					(float)((noteEnd - accTime) * invViewRegion),
-					colors.GetColor(nTrack, nChannel) | (isBlack << 24)
-				);
-
-				if (noteID >= NOTE_BUFFER_SIZE)
-				{
-					UploadNoteBuffer(NOTE_BUFFER_SIZE);
-					batchCount++;
-					if (batchCount >= NOTES_MAX_BATCHES)
-					{
-						glFlush();
-						batchCount = 0;
-					}
-					noteID = 0;
-				}
-				notesToRender++;
-			}
-
-			if (beyondView) break;
-		}
-	}
-
-	if (noteID != 0)
-	{
-		UploadNoteBuffer(noteID);
-		batchCount++;
-	}
-
-	noteCounterInfo->notesPassed.value = static_cast<uint64_t>(notesPassed);
-	noteCounterInfo->polyphony.value = static_cast<uint64_t>(polyphony);
-
-	if (!noteCounterInfo->npsHistory.empty() && playbackSeconds < noteCounterInfo->npsHistory.back().timeSeconds)
-	{
-		noteCounterInfo->npsHistory.clear();
-	}
-
-	noteCounterInfo->npsHistory.push_back({ playbackSeconds, static_cast<uint64_t>(notesPassed) });
-	while (!noteCounterInfo->npsHistory.empty() &&
-		(playbackSeconds - noteCounterInfo->npsHistory.front().timeSeconds) > 1.0)
-	{
-		noteCounterInfo->npsHistory.pop_front();
-	}
-
-	if (!noteCounterInfo->npsHistory.empty())
-	{
-		uint64_t notesOneSecondAgo = noteCounterInfo->npsHistory.front().totalNotes;
-		uint64_t currentNotes = static_cast<uint64_t>(notesPassed);
-
-		if (currentNotes >= notesOneSecondAgo)
-		{
-			noteCounterInfo->notesPerSecond.value = currentNotes - notesOneSecondAgo;
-		}
-		else
-		{
-			noteCounterInfo->notesPerSecond.value = 0;
-		}
-	}
-	else
-	{
-		noteCounterInfo->notesPerSecond.value = 0;
-	}
-
-	lastTime = time;
+	EndNoteFrame(f);
+	lastTime = f.tick;
 }
 
 void MIDIRenderer::UploadNoteBuffer(size_t count)

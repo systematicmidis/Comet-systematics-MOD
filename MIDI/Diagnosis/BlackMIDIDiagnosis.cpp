@@ -1,5 +1,7 @@
 #include "BlackMIDIDiagnosis.h"
 #include "../AbstractMIDILoader.h"
+#include "App/MIDIApp.h"
+#include "App/Localization/Localization.h"
 #include <iostream>
 #include "../../IO/BufferedByteReader.h"
 
@@ -12,18 +14,20 @@ BlackMIDIDiagnosis::BlackMIDIDiagnosis(MIDIApp* app, std::filesystem::path fileP
 	resolution(0),
 	time(0)
 {
+	Localization* localization = app->GetLocalization();
+
 	nps = std::vector<long>(1000);
 	npsList = std::make_shared<std::vector<long>>(1000);
 
 	overlap = std::make_unique<OverlapGraph>();
 	overlapStream = std::make_unique<OverlapGraph>();
 
-	fNps = CreateField<Long>("Moment Max NPS");
+	fNps = CreateField<Long>(localization->Get("dialog.diagnose.nps", "Moment Max NPS"));
 	fNpsGraph = std::make_shared<LongList>();
 	fNpsGraph->SetValue(npsList);
 	fNps->additionalFields.push_back(fNpsGraph);
 
-	fOverlap = CreateField<Long>("Overlapping Notes");
+	fOverlap = CreateField<Long>(localization->Get("dialog.diagnose.overlap", "Overlapping Notes"));
 	fOverlap->additionalFields.push_back(overlap->field);
 	fOverlap->additionalFields.push_back(overlapStream->field);
 }
@@ -79,7 +83,7 @@ void BlackMIDIDiagnosis::Run()
 
 std::shared_ptr<SavedInputStream> BlackMIDIDiagnosis::CreateStream()
 {
-#ifdef _WIN32
+#ifdef _MSC_VER
 	auto fs = std::make_shared<std::ifstream>(filePath.wstring(), std::ios::binary);
 #else
 	auto fs = std::make_shared<std::ifstream>(filePath.c_str(), std::ios::binary);

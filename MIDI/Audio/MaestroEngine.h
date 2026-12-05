@@ -46,8 +46,8 @@ public:
 	void Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer) override;
 	void Stop() override;
 	void Reset() override { Stop(); }
-	void Mute() override {}
-	void Unmute() override {}
+	void Mute() override;
+	void Unmute() override;
 	bool IsPlaying() override { return threadWorking.load(); }
 
 	void RenderSettings() override;
@@ -63,6 +63,14 @@ private:
 	std::atomic_bool stopFlag{ false };
 	std::atomic_bool threadWorking{ false };
 	std::thread generatorThread;
+
+	// Muting (e.g. while an export takes over) has to silence Maestro, otherwise events
+	// scheduled ahead keep sounding and notes hang. Unmute resumes from the timer position.
+	std::atomic_bool muted{ false };
+	std::atomic_bool resumeOnUnmute{ false };
+	// Last sequence/timer so Unmute can restart the same playback.
+	std::shared_ptr<MIDISequence> lastSeq;
+	std::shared_ptr<MIDITimer> lastTimer;
 	std::thread playerThread;
 
 	// ---- generator -> player ring buffer (single producer, single consumer) ----

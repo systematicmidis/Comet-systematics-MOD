@@ -1,10 +1,13 @@
 #pragma once
 #include "../UI/Dialog.h"
+#include "../Localization/Localization.h"
 #include "../../MIDI/Diagnosis/Diagnoses.h"
 #include "../../MIDI/Diagnosis/BlackMIDIDiagnosis.h"
 #include "DiagnosisPanel.h"
 #include "../MIDIApp.h"
 #include <fstream>
+#include <string>
+#include <thread>
 #include "../../IntervalThread.h"
 
 class DiagnosisDialog : public Dialog
@@ -26,7 +29,9 @@ public:
 
 	const char* GetTitle() override
 	{
-		return "Diagnose MIDI";
+		// The popup id is this pointer, so it must stay alive for the dialog's lifetime.
+		static const std::string title = app->GetLocalization()->Get("dialog.diagnose.title", "Diagnose MIDI");
+		return title.c_str();
 	}
 
 	void DrawContent() override;
@@ -39,8 +44,9 @@ private:
 	}
 	void Stop()
 	{
-		bool expected = true;
 		if (!isRunning) return;
+		// Cancel first: joining a diagnosis that is still scanning would freeze the close.
+		if (diagnoses) diagnoses->Stop();
 		if (timer) timer->Stop();
 		if (worker.joinable()) worker.join();
 	}

@@ -1,4 +1,5 @@
 #include "RenderVideoDialog.h"
+#include "App/Localization/Localization.h"
 #include "FFmpeg/FFmpegCommandBuilder.h"
 #include "Utils.h"
 #include <filesystem>
@@ -79,54 +80,60 @@ void RenderVideoDialog::DrawContent()
     bool hasSequence = app->hasSequence;
     bool canRender = hasSequence && hasFFmpeg;
 
-    SECTION_HEADER_LARGE("Input");
+    // Resolve a UI string from the active language, falling back to the English text.
+    auto T = [this](const char* key, const char* fallback)
+    {
+        return app->GetLocalization()->Get(key, fallback);
+    };
+
+    SECTION_HEADER_LARGE(T("dialog.render.input", "Input").c_str());
     BEGIN_SECTION("##input")
     {
         SETUP_SECTION;
 
-        SECTION_ENTRY(SECTION_LABEL("FFmpeg executable"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.input.ffmpeg", "FFmpeg executable").c_str()),
             {
                 if (hasFFmpeg)
                 {
-                    ImGui::Text("FFmpeg is installed!");
+                    ImGui::TextUnformatted(T("dialog.render.input.ffmpeg.installed", "FFmpeg is installed!").c_str());
                 }
                 else
                 {
                     ImGui::TextColored(
                         ImVec4(0.5f, 0.0f, 0.0f, 1.0f),
-                        "No FFmpeg found!"
+                        "%s", T("dialog.render.error.noffmpeg", "No FFmpeg found!").c_str()
                     );
 
-                    if (ImGui::SmallButton("Get FFmpeg"))
+                    if (ImGui::SmallButton(T("dialog.render.input.ffmpeg.get", "Get FFmpeg").c_str()))
                     {
                         Utils::OpenURL(FFMPEG_DOWNLOAD_URL);
                     }
 
                     ImGui::SameLine();
 
-                    if (ImGui::SmallButton("Detect FFmpeg"))
+                    if (ImGui::SmallButton(T("dialog.render.input.ffmpeg.detect", "Detect FFmpeg").c_str()))
                     {
                         DetectFFmpeg();
                     }
                 }
             });
 
-        SECTION_ENTRY(SECTION_LABEL("MIDI"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.input.midi", "MIDI").c_str()),
             {
                 if (hasSequence)
                 {
-                    ImGui::Text("Will render the currently loaded MIDI");
+                    ImGui::TextUnformatted(T("dialog.render.input.midi.loaded", "Will render the currently loaded MIDI").c_str());
                 }
                 else
                 {
                     ImGui::TextColored(
                         ImVec4(0.5f, 0.0f, 0.0f, 1.0f),
-                        "No MIDI loaded"
+                        "%s", T("dialog.render.error.nomidi", "No MIDI loaded").c_str()
                     );
                 }
             });
 
-        SECTION_ENTRY(SECTION_LABEL("Include audio"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.input.audio", "Include audio").c_str()),
             {
                 ImGui::Checkbox(
                     "##includeAudio",
@@ -142,15 +149,23 @@ void RenderVideoDialog::DrawContent()
                     );
                 }
             });
+
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.input.watermark", "Show watermark").c_str()),
+            {
+                ImGui::Checkbox(
+                    "##showWatermark",
+                    &renderSettings.showWatermark
+                );
+            });
     }
     END_SECTION;
 
-    SECTION_HEADER_LARGE("Output");
+    SECTION_HEADER_LARGE(T("dialog.render.output", "Output").c_str());
     BEGIN_SECTION("##output")
     {
         SETUP_SECTION;
 
-        SECTION_ENTRY(SECTION_LABEL("Format"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.output.format", "Format").c_str()),
             {
                 IMGUI_RADIO_BUTTON("MP4", renderSettings.outputFormat, RenderOutputFormat::MP4); ImGui::SameLine();
                 IMGUI_RADIO_BUTTON("MOV", renderSettings.outputFormat, RenderOutputFormat::MOV); ImGui::SameLine();
@@ -159,8 +174,8 @@ void RenderVideoDialog::DrawContent()
 
         SECTION_ENTRY(
             TABLE_LABEL_TOOLTIP(
-                "GPU encoding",
-                "Use hardware-accelerated FFmpeg encoders when available."
+                T("dialog.render.output.gpu", "GPU encoding").c_str(),
+                T("dialog.render.output.gpu.tooltip", "Use hardware-accelerated FFmpeg encoders when available.").c_str()
             ),
             {
                 ImGui::Checkbox(
@@ -169,7 +184,7 @@ void RenderVideoDialog::DrawContent()
                 );
             });
 
-        SECTION_ENTRY(SECTION_LABEL("Codec"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.output.codec", "Codec").c_str()),
             {
                 if (renderSettings.useGPUEncoding)
                 {
@@ -210,9 +225,8 @@ void RenderVideoDialog::DrawContent()
                     {
                         ImGui::TextColored(
                             ImVec4(0.5f, 0.5f, 0.0f, 1.0f),
-                            "GPU encoding is not currently available. "
-                            "Ensure FFmpeg is installed properly and "
-                            "your drivers are updated."
+                            "%s", T("dialog.render.output.gpu.unavailable",
+                                "GPU encoding is not currently available. Ensure FFmpeg is installed properly and your drivers are updated.").c_str()
                         );
                     }
                 }
@@ -225,8 +239,8 @@ void RenderVideoDialog::DrawContent()
 
         SECTION_ENTRY(
             TABLE_LABEL_TOOLTIP(
-                "Advanced options",
-                "Additional FFmpeg encoding options for advanced users. Only use this if you know what you're doing."
+                T("dialog.render.output.advanced", "Advanced options").c_str(),
+                T("dialog.render.output.advanced.tooltip", "Additional FFmpeg encoding options for advanced users. Only use this if you know what you're doing.").c_str()
             ),
             {
                 ImGui::Checkbox("##advancedEncoding", &renderSettings.allowAdvancedEncoding);
@@ -249,12 +263,12 @@ void RenderVideoDialog::DrawContent()
         END_SECTION;
     }
 
-    SECTION_HEADER_LARGE("Encoding");
+    SECTION_HEADER_LARGE(T("dialog.render.encoding", "Encoding").c_str());
     BEGIN_SECTION("##encoding")
     {
         SETUP_SECTION;
 
-        SECTION_ENTRY(SECTION_LABEL("Preset"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.encoding.preset", "Preset").c_str()),
             {
                 if (ImGui::BeginCombo("##presetCombo", FFmpegCommandBuilder::GetPreset(renderSettings.encodingPreset)))
                 {
@@ -319,15 +333,15 @@ void RenderVideoDialog::DrawContent()
                 }
             });
 
-        SECTION_ENTRY(SECTION_LABEL("Bitrate mode"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.encoding.bitratemode", "Bitrate mode").c_str()),
             {
-                IMGUI_RADIO_BUTTON("Constant", renderSettings.encodingBitrate, RenderEncodingBitrate::CONSTANT); ImGui::SameLine();
-                IMGUI_RADIO_BUTTON("Variable", renderSettings.encodingBitrate, RenderEncodingBitrate::VARIABLE);
+                IMGUI_RADIO_BUTTON(T("dialog.render.encoding.brm.const", "Constant").c_str(), renderSettings.encodingBitrate, RenderEncodingBitrate::CONSTANT); ImGui::SameLine();
+                IMGUI_RADIO_BUTTON(T("dialog.render.encoding.brm.var", "Variable").c_str(), renderSettings.encodingBitrate, RenderEncodingBitrate::VARIABLE);
             });
 
         if (renderSettings.encodingBitrate == RenderEncodingBitrate::CONSTANT)
         {
-            SECTION_ENTRY(SECTION_LABEL("Bitrate (Kbps)"),
+            SECTION_ENTRY(SECTION_LABEL(T("dialog.render.encoding.bitrate", "Bitrate (Kbps)").c_str()),
                 {
                     ImGui::InputInt("##bitrate", &renderSettings.bitrateKbps);
 
@@ -337,7 +351,7 @@ void RenderVideoDialog::DrawContent()
         }
         else
         {
-            SECTION_ENTRY(SECTION_LABEL("CRF"),
+            SECTION_ENTRY(SECTION_LABEL(T("dialog.render.encoding.crf", "CRF").c_str()),
                 {
                     ImGui::InputInt("##crf", &renderSettings.crf);
                     CLAMP_VALUE(renderSettings.crf, 0, 51);
@@ -346,13 +360,13 @@ void RenderVideoDialog::DrawContent()
         END_SECTION;
     }
     
-    SECTION_HEADER_LARGE("Rendering");
+    SECTION_HEADER_LARGE(T("dialog.render.rendering", "Rendering").c_str());
 
     BEGIN_SECTION("##rendering")
     {
         SETUP_SECTION;
 
-        SECTION_ENTRY(SECTION_LABEL("Resolution"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.rendering.resolution", "Resolution").c_str()),
             {
                 ImGui::SetNextItemWidth(100);
                 ImGui::InputInt("##width", &renderSettings.width, 0, 0);
@@ -367,7 +381,7 @@ void RenderVideoDialog::DrawContent()
                 CLAMP_VALUE(renderSettings.height, 128, 16384);
             });
 
-        SECTION_ENTRY(SECTION_LABEL("Framerate"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.rendering.framerate", "Framerate").c_str()),
             {
                 ImGui::SetNextItemWidth(100);
 
@@ -394,19 +408,19 @@ void RenderVideoDialog::DrawContent()
                 break;
         }
 
-        SECTION_ENTRY(SECTION_LABEL("Output path"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.rendering.outpath", "Output path").c_str()),
             {
                 Utils::AddFilePickerField("##outPath", renderSettings.outputPath, extension, true);
 
                 if (renderSettings.outputPath.empty())
                 {
-                    ImGui::TextColored(ImVec4(0.5f, 0.0f, 0.0f, 1.0f), "Please specify the video's output path.");
+                    ImGui::TextColored(ImVec4(0.5f, 0.0f, 0.0f, 1.0f), "%s", T("dialog.render.error.nooutpath", "Please specify the video's output path.").c_str());
 
                     canRender = false;
                 }
             });
 
-        SECTION_ENTRY(SECTION_LABEL("Transparency mask"),
+        SECTION_ENTRY(SECTION_LABEL(T("dialog.render.rendering.mask", "Transparency mask").c_str()),
             {
                 ImGui::Checkbox(
                     "##transparencyMask",
@@ -419,13 +433,13 @@ void RenderVideoDialog::DrawContent()
 
                     if (renderSettings.maskOutputPath.empty())
                     {
-                        ImGui::TextColored(ImVec4(0.5f, 0.0f, 0.0f, 1.0f), "Please specify the transparency mask's output path.");
+                        ImGui::TextColored(ImVec4(0.5f, 0.0f, 0.0f, 1.0f), "%s", T("dialog.render.error.nooutmaskpath", "Please specify the transparency mask's output path.").c_str());
                         canRender = false;
                     }
                 }
             });
 
-        SECTION_ENTRY(TABLE_LABEL_TOOLTIP("Render range", "Renders the MIDI at a specified time interval. Useful for sharing short previews of an entire MIDI."),
+        SECTION_ENTRY(TABLE_LABEL_TOOLTIP(T("dialog.render.rendering.renderrange", "Render range").c_str(), T("dialog.render.rendering.renderrange.tooltip", "Renders the MIDI at a specified time interval. Useful for sharing short previews of an entire MIDI.").c_str()),
             {
                 ImGui::Checkbox("##renderRange", &renderSettings.renderRange);
                 if (renderSettings.renderRange)
@@ -441,7 +455,7 @@ void RenderVideoDialog::DrawContent()
 
                     if (renderSettings.rangeStart > renderSettings.rangeEnd)
                     {
-                        ImGui::TextColored(ImVec4(0.5f, 0.0f, 0.0f, 1.0f), "Invalid render range.");
+                        ImGui::TextColored(ImVec4(0.5f, 0.0f, 0.0f, 1.0f), "%s", T("dialog.render.error.invalidrange", "Invalid render range.").c_str());
                         canRender = false;
                     }
                 }
@@ -453,17 +467,15 @@ void RenderVideoDialog::DrawContent()
 
     ImGui::BeginDisabled(!canRender);
 
-    if (ImGui::Button("Render!", ImVec2(-FLT_MIN, 0)))
+    if (ImGui::Button(T("dialog.render.renderbtn", "Render!").c_str(), ImVec2(-FLT_MIN, 0)))
     {
         app->RenderMIDIVideo(renderSettings);
     }
 
     if (ImGui::IsItemHovered())
     {
-        ImGui::SetTooltip(
-            "Press 'esc' to cancel the render at any time. "
-            "Video will be saved."
-        );
+        ImGui::SetTooltip("%s", T("dialog.render.renderbtn.tooltip",
+            "Press 'esc' to cancel the render at any time. Video will be saved.").c_str());
     }
 
     ImGui::EndDisabled();
@@ -472,12 +484,12 @@ void RenderVideoDialog::DrawContent()
     {
         ImGui::TextColored(
             ImVec4(0.5f, 0.0f, 0.0f, 1.0f),
-            "Cannot render; check above for errors."
+            "%s", T("dialog.render.error", "Cannot render; check above for errors.").c_str()
         );
     }
 
-    if (ImGui::Button("Close"))
+    if (ImGui::Button(T("dialog.close", "Close").c_str()))
     {
-        ImGui::CloseCurrentPopup();
+        Close();
     }
 }

@@ -63,7 +63,7 @@ public:
 	}
 
 	// The loaded font for a selected path, or null when it is not in the list or failed to load.
-	// The result is cached because this is called every frame by the overlays and banner.
+	// The result is cached because this is called every frame by the overlays.
 	ImFont* GetFontForPath(const std::string& path) const
 	{
 		if (cachedFontValid && cachedFontPath == path)

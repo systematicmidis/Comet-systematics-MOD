@@ -35,7 +35,7 @@ public:
 		message = newMessage;
 		buttonType = type;
 		onResult = callback;
-		openRequest = true;
+		Dialog::Open();
 	}
 
 private:

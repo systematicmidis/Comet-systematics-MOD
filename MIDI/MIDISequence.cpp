@@ -39,6 +39,12 @@ void MIDISequence::StartMergedNotesPreparation()
 				size_t deduplicated = 0;
 				auto merged = SequenceFuncs::WindowedMergeAndDistribute(
 					trackNotes, (uint32_t)length, &deduplicated);
+
+				size_t mergedNoteCount = 0;
+				for (const NoteSequence& notes : merged)
+					mergedNoteCount += notes.Size();
+				std::cout << "  Per-key render store: " << mergedNoteCount << " note(s), "
+					<< deduplicated << " duplicate(s) merged" << std::endl;
 				mergeProgress.store(0.85f, std::memory_order_relaxed);
 
 				std::array<std::vector<NoteBlock>, MIDI_KEYS> blocks{};

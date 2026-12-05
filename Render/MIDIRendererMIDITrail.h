@@ -2,13 +2,24 @@
 
 #include "Renderer/AbstractMIDIRenderer.h"
 #include <memory>
-#include "RenderEngine/Buffers.h"
 #include <glm/glm.hpp>
 #include "MIDI/MIDIDefs.h"
-#include "MIDIRenderer.h" // for RenderNote struct
 #include <filesystem>
 
-struct RenderNote;
+// REFACTOR (compile-memory): this header used to include "MIDIRenderer.h" purely
+// to obtain the RenderNote struct, which dragged the whole renderer hub
+// (ResourcePack.h, ColorAsset.h, QuadDrawer.h, NoteCounterInfo.h, ThreadPool.h,
+// KeyNoteIndex.h) into every translation unit that includes this header.
+// RenderNote now comes from its own header, and the includes below are exactly
+// the types this renderer actually uses.
+#include "RenderNote.h"
+#include "RenderView.h"                   // RenderView member access in the .cpp
+#include "NoteCounter/NoteCounterInfo.h"  // NoteCounterInfo member access in the .cpp
+
+class GPUImage;
+class VertexArray;
+class Buffer;
+class ShaderProgram;
 
 struct MIDITrailSettings
 {
@@ -122,13 +133,13 @@ struct Inputstate;
 class MIDIRendererMIDITrail : public AbstractMIDIRenderer
 {
 public:
-	MIDIRendererMIDITrail(MIDIApp* app) : AbstractMIDIRenderer(app) {}
+	MIDIRendererMIDITrail(MIDIApp* app);
+	~MIDIRendererMIDITrail() override;
 
 	void Initialize() override;
 	void OnInput(InputState& inputState) override;
 	void ResetRenderer() override;
-	bool UsesMergedNotes() const override { return false; }
-	void LoadSequence(std::shared_ptr<MIDISequence> sequence) override;
+	void LoadSequence(MIDISequence* sequence) override;
 	void Render(double deltaTime) override;
 	void RenderSettings() override;
 	void ResetSettings() override;
@@ -158,11 +169,10 @@ private:
 	size_t numWhiteKeys = 0;
 	size_t numBlackKeys = 0;
 
-	std::array<float, MIDI_KEYS> keyPos{};
-	std::array<float, MIDI_KEYS> keyWidth{};
-	std::array<RenderKeyboardKeyMT, MIDI_KEYS> keyboardData{};
-	std::array<KeyboardMetaMT, MIDI_KEYS> keyMetas{};
-	std::array<uint8_t, MIDI_KEYS> kbIDs{};
+	std::array<float, RENDER_MIDI_KEYS> keyPos{};
+	std::array<float, RENDER_MIDI_KEYS> keyWidth{};
+	std::array<RenderKeyboardKeyMT, RENDER_MIDI_KEYS> keyboardData{};
+	std::array<KeyboardMetaMT, RENDER_MIDI_KEYS> keyMetas{};
 	#pragma endregion
 
 	#pragma region Note data
@@ -207,9 +217,6 @@ private:
 
 	std::array<RenderAura, MIDI_KEYS> renderAuras{};
 	std::array<AuraData, MIDI_KEYS> auraData{};
-	std::array<uint32_t, MIDI_KEYS> auraStacks{};
-	std::array<float, MIDI_KEYS> auraPulses{};
-	std::array<uint32_t, MIDI_KEYS> auraMetas{};
 	#pragma endregion
 
 	#pragma region Camera data
@@ -233,8 +240,6 @@ private:
 	void CalcKeyPosAndWidth();
 
 	void RenderNotes();
-	void RenderNotesPacked();
-
 	void UploadNoteBuffer(size_t count);
 
 	void RenderKeyboard();
@@ -246,14 +251,8 @@ private:
 	void RenderMeasureLines();
 
 	void LoadAuraTexture();
-	void CommitAuras(int keyFirst, int keyLast);
 	void RenderAuras();
 	void UpdateAuras(double deltaTime);
-
-	// Applies saved note settings to the shader and separator geometry. Loading the renderer used
-	// to set the C++ flags but leave "eatNotes" at the shader's default of false, so the first
-	// switch into MIDITrail did not eat notes until the checkbox was toggled.
-	void ApplyNoteRenderingState();
 
 	void UpdateMatrices();
 	glm::mat4 GetViewMatrixFromEuler();

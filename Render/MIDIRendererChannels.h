@@ -1,12 +1,14 @@
 #pragma once
 
 #include "Renderer/AbstractMIDIRenderer.h"
-#include "RenderEngine/Shaders.h"
-#include "RenderEngine/Buffers.h"
 #include "MIDI/MIDIDefs.h"
 #include <memory>
 #include <array>
 #include <mutex>
+
+class ShaderProgram;
+class Buffer;
+class VertexArray;
 
 // #define KEY_BUFFER_SIZE MIDI_KEYS * 16
 inline constexpr size_t CHANNEL_BUFFER_SIZE = MIDI_KEYS * 16;
@@ -47,27 +49,24 @@ struct ChannelKeyMeta
 
 	void SetKey(uint8_t key)
 	{
-		keyChannel = (keyChannel & (0xFu << 7)) | static_cast<uint16_t>(key & 0x7Fu);
+		keyChannel = (keyChannel & (0xFu << 8)) | static_cast<uint16_t>(key & 0xFFu);
 	}
 
 	void SetChannel(uint8_t channel)
 	{
-		keyChannel = (keyChannel & 0x7F) | static_cast<uint16_t>(channel & 0xFu) << 7;
+		keyChannel = (keyChannel & 0xFF) | static_cast<uint16_t>(channel & 0xFu) << 8;
 	}
 };
 
 class MIDIRendererChannels : public AbstractMIDIRenderer
 {
 public:
-	MIDIRendererChannels(MIDIApp* app) : AbstractMIDIRenderer(app)
-	{
-		renderChannelKeys.fill(RenderChannelKey{});
-		channelKeyMetas.fill(ChannelKeyMeta{});
-	}
+	MIDIRendererChannels(MIDIApp* app);
+	~MIDIRendererChannels() override;
 
 	void Initialize() override;
 
-	void LoadSequence(std::shared_ptr<MIDISequence> seq) override;
+	void LoadSequence(MIDISequence* seq) override;
 	void UnloadSequence() override;
 	void Render(double deltaTime) override;
 

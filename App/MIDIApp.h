@@ -4,9 +4,12 @@
 #include "../Render/NoteCounter/CounterChartScan.h"
 #include "VideoRender/RenderSettings.h"
 
+#include <array>
 #include <memory>
+#include <functional>
 #include <mutex>
 #include <atomic>
+#include <string>
 #include <vector>
 #include <cstdint>
 #include <type_traits>
@@ -20,7 +23,6 @@ class AbstractOverlayRenderer;
 class NavigationBar;
 class NoteCounterInfo;
 class NoteCounterRenderer;
-class BannerRenderer;
 class ScoreOverlay;
 class TrackNoteCounter;
 class BlurredQuadRenderer;
@@ -58,6 +60,10 @@ public:
 	template <typename T>
 	void SetRenderer();
 
+	// Runs a renderer switch that was requested from a dialog's GLFW/ImGui context.
+	void ApplyPendingRenderer();
+	std::function<void()> deferredRendererSwitch;
+
 	bool IsGLReady() const;
 	void LoadResources();
 	void LoadColorPalettes();
@@ -93,9 +99,9 @@ public:
 	const std::string& GetCounterSourcePath() const { return counterSourcePath; }
 	// Display name of the MIDI loaded last (empty when none).
 	const std::string& GetLoadedMIDIPath() const { return pendingPath; }
-	// Song name for the opening render banner: the entry selected inside an archive when there was
-	// one, otherwise the loaded file name. Keeping it separate from pendingTitle leaves the window
-	// title showing the archive file that was opened.
+	// Song name for the intro card: the entry selected inside an archive when there was one,
+	// otherwise the loaded file name. Keeping it separate from pendingTitle leaves the window title
+	// showing the archive file that was opened.
 	const std::string& GetLoadedMIDITitle() const { return pendingArchiveEntry.empty() ? pendingTitle : pendingArchiveEntry; }
 	// Loads a .CJCMCG chart as the counter/graph source. Returns false and logs on failure.
 	bool LoadCounterSource(const char* path);
@@ -122,11 +128,11 @@ public:
 
 	const RenderSettings& GetCurrentRenderSettings() const { return currentRenderSettings; }
 	// Lead-in used by the interactive playhead. Synthesia needs the same 5.4 s pre-roll as its
-	// video export so the title band is gone before the first falling note reaches the keys.
+	// video export so the intro card is gone before the first falling note reaches the keys.
 	double GetPreviewPrerollSeconds();
 	double GetPreviewStartTime();
-	// Index of the render frame currently being drawn. Banner timing is derived from it so the
-	// exported frames and the banner cannot drift apart.
+	// Index of the render frame currently being drawn. Card timing is derived from it so the
+	// exported frames and the card cannot drift apart.
 	int GetCurrentFrame() const { return currentFrame; }
 	
 	const double GetFPS() const
@@ -137,6 +143,10 @@ public:
 	{
 		return audioBuffer;
 	}
+
+	// 95th percentile of the last N preview frame times, in milliseconds. Zero until enough
+	// frames have been measured.
+	double GetFrameTimeP95Ms() const;
 
 	bool IsLoading() const { return loading.load(); }
 	bool IsProcessingVisuals() const;
@@ -166,6 +176,18 @@ public:
 	bool hasSequence = false;
 	std::atomic_bool rendering = false;
 	double seqLength = 0.0;
+
+	// animated "Rendered with Comet Systematics MOD" / "Now playing" card
+	unsigned int introLogoTex = 0; // GL texture of assets/icons/icon512.png
+	unsigned int introArtTex = 0;  // optional config.introCard.artworkPath image
+	std::string introArtPath;
+	void LoadIntroLogo();
+	void LoadIntroArtwork();
+	void DrawIntroWatermark();
+	double previewIntroStart = -1.0; // wall-clock secs when the current MIDI finished loading; <0 = not showing
+	float introBlurY = 0.f;          // normalized, bottom-origin
+	float introBlurH = 0.f;          // 0 = no blur this frame
+
 private:
 	MainWindow* mainWindow;
 	MIDIPlayerConfig config;
@@ -181,8 +203,9 @@ private:
 	// in the meantime, so selecting Piano From Above on a huge file no longer freezes the window.
 	std::unique_ptr<AbstractMIDIRenderer> pendingRenderer;
 	std::shared_ptr<MIDISequence> pendingRendererSequence;
+	// The renderer only keeps a raw sequence pointer, so the app owns the loaded sequence.
+	std::shared_ptr<MIDISequence> loadedSequence;
 	std::vector<std::unique_ptr<AbstractOverlayRenderer>> overlays;
-	std::unique_ptr<BannerRenderer> bannerRenderer;
 	std::unique_ptr<ScoreOverlay> scoreOverlay;
 	std::unique_ptr<NavigationBar> navigationBar;
 	std::shared_ptr<NoteCounterInfo> noteCounterInfo;
@@ -215,6 +238,10 @@ private:
 	
 #pragma region Stats
 	double fps = 0.0;
+	std::array<float, 240> frameTimes{};
+	size_t frameTimeCount = 0;
+	size_t frameTimeNext = 0;
+	void TrackFrameTime(float dt);
 	double audioBuffer = -1.0;
 #pragma endregion
 
@@ -244,7 +271,7 @@ private:
 	// staging variables for thread-safe loading
 	std::shared_ptr<MIDISequence> pendingSeq = nullptr;
 	std::string pendingTitle = "";
-	// Entry chosen inside an archive, if the last load came from one. Used by the render banner so
+	// Entry chosen inside an archive, if the last load came from one. Used by the intro card so
 	// it shows the song's name rather than the archive's file name.
 	std::string pendingArchiveEntry = "";
 	// Full path of the MIDI currently being loaded, kept for crash reports.

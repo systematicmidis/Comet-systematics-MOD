@@ -57,7 +57,7 @@ void StatsOverlayRenderer::Render(float heightOffset)
 		ImGui::SetWindowFontScale(statsScale);
 
 		struct StatsRow { const char* label; char value[64]; };
-		StatsRow rows[2];
+		StatsRow rows[3];
 		int rowCount = 0;
 
 		{
@@ -69,6 +69,14 @@ void StatsOverlayRenderer::Render(float heightOffset)
 			OverlayUtils::FormatText(rows[rowCount].value, buffer < -0.5 ? "N/A" : Utils::FormatDuration2(buffer * 1000).c_str(), buffer);
 			rows[rowCount].label = "Buffer";
 			rowCount++;
+
+			const double frameP95 = app->GetFrameTimeP95Ms();
+			if (frameP95 > 0.0)
+			{
+				OverlayUtils::FormatText(rows[rowCount].value, "%.2f ms", frameP95);
+				rows[rowCount].label = "Frame p95";
+				rowCount++;
+			}
 		}
 
 		float labelColWidth = 0.0f, valueColWidth = 0.0f;

@@ -27,7 +27,7 @@ void LoadingDialog::DrawContent()
 			if (ImGui::Button("Cancel"))
 			{
 				prog->Stop();
-				ImGui::CloseCurrentPopup();
+				Close();
 				std::cout << "Loading canceled" << std::endl;
 			}
 		}
@@ -42,5 +42,5 @@ void LoadingDialog::DrawContent()
 	}
 
 	if (!loading && !processingVisuals)
-		ImGui::CloseCurrentPopup();
+		Close();
 }
