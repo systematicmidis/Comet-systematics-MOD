@@ -161,6 +161,7 @@ add_executable(Comet
     Utils.cpp
     IntervalThread.cpp
     UpdateChecker.cpp
+    UpdateBuilder.cpp
 
     # --- Vendored single-header libraries (repo root) ------------------------
     stb_image.cpp
@@ -299,6 +300,9 @@ add_executable(Comet
     # --- ColorPalette --------------------------------------------------------
     ColorPalette/ColorPaletteList.cpp
   "App/UI/Layout/ForumLayout.cpp" "U32Vec.h" "App/Localization/Localization.cpp" "IO/MappedFile.cpp" "App/WindowSystem.cpp")
+
+# The updater's default source is the Systematics MOD repository in this build.
+target_compile_definitions(Comet PRIVATE COMET_MOD_BUILD)
 
 target_precompile_headers(Comet PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/pch.h"
