@@ -272,7 +272,6 @@ void UpdateBuilder::Start(const Options& options)
 
 	source = options.source;
 	configuration = options.configuration;
-	downloadExe = options.downloadExe;
 	installedName = ExeNameFor(configuration);
 	installedInPlace = false;
 	downloadedExe.clear();
@@ -335,18 +334,16 @@ void UpdateBuilder::Fail(const std::string& text)
 
 	std::lock_guard lock(mutex);
 	error = text;
-	message = "The build did not finish.";
+	message = "The update did not finish.";
 }
 
 void UpdateBuilder::Run(const Options&)
 {
 	workRoot = GetWorkRoot();
-	sourceDir = workRoot / "src";
-	buildDir = workRoot / "build";
 
 	{
 		std::lock_guard lock(mutex);
-		logPath = (workRoot / "build.log").string();
+		logPath = (workRoot / "install.log").string();
 	}
 
 	std::error_code ec;
@@ -355,95 +352,24 @@ void UpdateBuilder::Run(const Options&)
 
 	auto stopCancelled = [this]()
 	{
-		SetStage(Stage::Cancelled, "Build cancelled.");
+		SetStage(Stage::Cancelled, "Update cancelled.");
 		running = false;
 	};
 
 	auto stopFailed = [this]() { running = false; };
 
-	SetStage(Stage::Resolving, "Looking up the newest commit...");
-	const UpdateChecker::SourcePackage package = UpdateChecker::ResolvePackage(source);
-	if (!package.ok)
+	// There is nothing to compile: the release's prebuilt build is downloaded and installed.
+	if (!DownloadReleaseExe())
 	{
-		Fail(package.error);
-		stopFailed();
-		return;
-	}
-
-	// Taking the release's exe skips every compile step: the file is fetched and put in place.
-	if (downloadExe)
-	{
-		if (!DownloadReleaseExe())
-		{
-			if (cancelRequested)
-				stopCancelled();
-			else
-				stopFailed();
-			return;
-		}
-
-		SetStage(Stage::Installing, "Installing " + installedName + "...", 0.0f);
-		if (!InstallExe(downloadedExe))
-		{
+		if (cancelRequested)
+			stopCancelled();
+		else
 			stopFailed();
-			return;
-		}
-
-		CleanWorkFiles();
-
-		exeReady = installedInPlace;
-		SetStage(Stage::Done, installedInPlace
-			? "Installed " + installedName + ". Restart Comet to use it."
-			: "Saved " + installedName + " next to Comet. Start that file to use this build.");
-		running = false;
 		return;
 	}
 
-	if (cancelRequested)
-	{
-		stopCancelled();
-		return;
-	}
-
-	const std::string shortSha = package.sha.substr(0, std::min<std::size_t>(package.sha.size(), 7));
-	const std::filesystem::path zip = workRoot / "source.zip";
-
-	SetStage(Stage::Downloading, "Downloading " + shortSha + "...", 0.0f);
-	if (!Download(package.zipUrl, zip))
-	{
-		if (cancelRequested) stopCancelled(); else stopFailed();
-		return;
-	}
-
-	SetStage(Stage::Extracting, "Unpacking the source...", 0.0f);
-	if (!Extract(zip, sourceDir))
-	{
-		if (cancelRequested) stopCancelled(); else stopFailed();
-		return;
-	}
-
-	if (!PrepareToolchain())
-	{
-		stopFailed();
-		return;
-	}
-
-	SetStage(Stage::Configuring, "Configuring the build (the dependencies are downloaded here)...", 0.0f);
-	if (!Configure())
-	{
-		if (cancelRequested) stopCancelled(); else stopFailed();
-		return;
-	}
-
-	SetStage(Stage::Building, "Compiling Comet...", 0.0f);
-	if (!Compile())
-	{
-		if (cancelRequested) stopCancelled(); else stopFailed();
-		return;
-	}
-
-	SetStage(Stage::Installing, "Installing " + ExeNameFor(configuration) + "...", 0.0f);
-	if (!InstallExe(builtExe))
+	SetStage(Stage::Installing, "Installing " + installedName + "...", 0.0f);
+	if (!InstallExe(downloadedExe))
 	{
 		stopFailed();
 		return;
@@ -453,8 +379,8 @@ void UpdateBuilder::Run(const Options&)
 
 	exeReady = installedInPlace;
 	SetStage(Stage::Done, installedInPlace
-		? "Installed " + shortSha + " as " + installedName + ". Restart Comet to use it."
-		: "Saved " + shortSha + " as " + installedName + " next to Comet. Start that file to use it.");
+		? "Installed " + installedName + ". Restart Comet to use it."
+		: "Saved " + installedName + " next to Comet. Start that file to use this build.");
 	running = false;
 }
 
@@ -869,10 +795,10 @@ bool UpdateBuilder::Compile()
 	return true;
 }
 
-// Fetches the prebuilt exe the newest release carries instead of compiling anything.
+// Fetches the prebuilt build the newest release carries instead of compiling anything.
 bool UpdateBuilder::DownloadReleaseExe()
 {
-	SetStage(Stage::Downloading, "Looking for the prebuilt exe...", 0.0f);
+	SetStage(Stage::Downloading, "Looking for the prebuilt build...", 0.0f);
 
 	const UpdateChecker::ReleaseExe release =
 		UpdateChecker::ResolveReleaseExe(source, configuration == Configuration::Debug);
@@ -888,11 +814,14 @@ bool UpdateBuilder::DownloadReleaseExe()
 
 	installedName = release.assetName;
 
-	const std::filesystem::path dest = workRoot / "download" / release.assetName;
+	const std::string downloadName =
+		release.downloadName.empty() ? release.assetName : release.downloadName;
+
+	const std::filesystem::path dest = workRoot / "download" / downloadName;
 	std::error_code ec;
 	std::filesystem::create_directories(dest.parent_path(), ec);
 
-	SetStage(Stage::Downloading, "Downloading " + release.assetName + " from " +
+	SetStage(Stage::Downloading, "Downloading " + downloadName + " from " +
 		(release.tag.empty() ? std::string("the newest release") : release.tag) + "...", 0.0f);
 
 	if (!Download(release.downloadUrl, dest))
@@ -901,17 +830,83 @@ bool UpdateBuilder::DownloadReleaseExe()
 	if (cancelRequested)
 		return false;
 
-	// An HTML error page saved as an exe is far too small to be Comet, so it is refused rather
-	// than installed.
+	// An HTML error page saved as an exe is far too small to be Comet, so it is refused
+	// rather than installed.
 	const std::uintmax_t size = std::filesystem::file_size(dest, ec);
 	if (ec || size < 64 * 1024)
 	{
-		Fail("The download is not a Comet exe (" + std::to_string((long long)(ec ? 0 : size)) +
+		Fail("The download is not a Comet build (" +
+			std::to_string((long long)(ec ? 0 : size)) +
 			" bytes). The release may not carry the real file yet; build the source instead.");
 		return false;
 	}
 
-	downloadedExe = dest;
+	if (!release.archive)
+	{
+		downloadedExe = dest;
+		return true;
+	}
+
+	// The release carries the whole win64 folder. Its exe is taken out of the zip; its
+	// assets are installed too, so a version that needs new ones isn't left with the old ones.
+	packageRoot = workRoot / "package";
+	std::filesystem::remove_all(packageRoot, ec);
+	std::filesystem::create_directories(packageRoot, ec);
+
+	SetStage(Stage::Extracting, "Unpacking " + downloadName + "...", 0.0f);
+	if (!Extract(dest, packageRoot))
+	{
+		packageRoot.clear();
+		return false;
+	}
+
+	if (cancelRequested)
+		return false;
+
+	// The GitHub zip keeps everything under one folder named after the release, which is
+	// the folder the exe and the assets live in.
+	const std::filesystem::path packageDir = SingleRoot(packageRoot);
+
+	std::string wanted = release.exeName.empty() ? release.assetName : release.exeName;
+	for (char& c : wanted)
+		if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+
+	std::error_code dirError;
+	std::filesystem::path preferred;
+	std::filesystem::path plainComet;
+
+	for (std::filesystem::recursive_directory_iterator it(packageDir, dirError), end;
+		!dirError && it != end; it.increment(dirError))
+	{
+		std::error_code fileError;
+		if (!it->is_regular_file(fileError))
+			continue;
+
+		std::string lower = it->path().filename().string();
+		for (char& c : lower)
+			if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+
+		if (lower == wanted)
+		{
+			preferred = it->path();
+			break;
+		}
+
+		// The packaged zip may call the file plainly Comet.exe. Keep the first such file
+		// so a release that renames its exe still installs.
+		if (plainComet.empty() && lower == "comet.exe")
+			plainComet = it->path();
+	}
+
+	downloadedExe = !preferred.empty() ? preferred : plainComet;
+	if (downloadedExe.empty())
+	{
+		packageRoot.clear();
+		Fail("Unpacked " + downloadName + ", but no Comet exe was inside it.");
+		return false;
+	}
+
+	packageRoot = downloadedExe.parent_path();
 	return true;
 }
 
@@ -947,7 +942,7 @@ bool UpdateBuilder::InstallExe(const std::filesystem::path& newExe)
 			return false;
 		}
 
-		return true;
+		return InstallAssets(target.parent_path());
 	}
 
 	const std::filesystem::path staged(target.wstring() + L".new");
@@ -983,22 +978,72 @@ bool UpdateBuilder::InstallExe(const std::filesystem::path& newExe)
 		return false;
 	}
 
+	return InstallAssets(target.parent_path());
+}
+
+// Copies the assets the release's zip carries, so a version that needs new ones isn't
+// installed with the old ones. A release that only carries an exe leaves them untouched.
+bool UpdateBuilder::InstallAssets(const std::filesystem::path& targetDir)
+{
+	if (packageRoot.empty())
+		return true;
+
+	std::error_code ec;
+	const std::filesystem::path sourceAssets = packageRoot / "assets";
+	if (!std::filesystem::is_directory(sourceAssets, ec))
+		return true;
+
+	const std::filesystem::path targetAssets = targetDir / "assets";
+	const std::filesystem::path staged(targetDir / "assets.new");
+	const std::filesystem::path backup(targetDir / "assets.old");
+
+	std::filesystem::remove_all(staged, ec);
+	std::filesystem::remove_all(backup, ec);
+
+	SetStage(Stage::Installing, "Installing the new assets...", 0.5f);
+	std::filesystem::copy(sourceAssets, staged, std::filesystem::copy_options::recursive |
+		std::filesystem::copy_options::overwrite_existing, ec);
+	if (ec)
+	{
+		std::filesystem::remove_all(staged, ec);
+		Fail("Installed the new build, but could not copy its assets (" + ec.message() + ").");
+		return false;
+	}
+
+	if (std::filesystem::is_directory(targetAssets, ec))
+	{
+		std::filesystem::rename(targetAssets, backup, ec);
+		if (ec)
+		{
+			std::filesystem::remove_all(staged, ec);
+			Fail("Could not move the current assets aside (" + ec.message() + ").");
+			return false;
+		}
+	}
+
+	std::filesystem::rename(staged, targetAssets, ec);
+	if (ec)
+	{
+		std::error_code restore;
+		std::filesystem::rename(backup, targetAssets, restore);
+		std::filesystem::remove_all(staged, restore);
+		Fail("Could not put the new assets in place (" + ec.message() + ").");
+		return false;
+	}
+
+	std::filesystem::remove_all(backup, ec);
 	return true;
 }
 
 void UpdateBuilder::CleanWorkFiles()
 {
 	std::error_code ec;
-	// Only the exe was wanted; the source, the build tree and the archive go away. The logs stay
-	// in %TEMP%\CometUpdate for troubleshooting.
-	std::filesystem::remove_all(sourceDir, ec);
-	std::filesystem::remove_all(buildDir, ec);
-	// The GitHub zip unpacks into a folder inside src, so the wrapper goes too and nothing but the
-	// logs is left behind.
+	// Only the installed files are kept; the download and the unpacked release go away. The log
+	// stays in %TEMP%\CometUpdate for troubleshooting.
+	std::filesystem::remove_all(workRoot / "download", ec);
+	std::filesystem::remove_all(workRoot / "package", ec);
+	// The GitHub zip unpacks into a folder inside package, so the wrapper goes with it.
 	std::filesystem::remove_all(workRoot / "src", ec);
-	std::filesystem::remove(workRoot / "source.zip", ec);
-	std::filesystem::remove(workRoot / "configure.bat", ec);
-	std::filesystem::remove(workRoot / "build.bat", ec);
-	std::filesystem::remove(workRoot / "vswhere.txt", ec);
-	std::filesystem::remove(workRoot / "vswhere-version.txt", ec);
+	std::filesystem::remove(workRoot / "release.zip", ec);
 }
+

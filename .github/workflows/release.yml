@@ -1,0 +1,60 @@
+name: Release
+
+# Publishes a GitHub release (with the files every updater looks for) when a v* tag is pushed.
+# A release created here is a normal release, so 1.11.x builds see it through /releases.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-windows-${{ hashFiles('vcpkg.json', '.gitmodules') }}
+
+      - name: Configure
+        run: cmake -B build -S . -A x64
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Build Debug
+        run: cmake --build build --config Debug --parallel
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          $folder = "Comet-Systematics-MOD-$version-win64"
+          New-Item -ItemType Directory -Force "dist/$folder" | Out-Null
+          Copy-Item "build/Release/*" "dist/$folder" -Recurse
+          Remove-Item "dist/$folder/*.pdb" -ErrorAction SilentlyContinue
+          Copy-Item LICENSE.txt, README.md "dist/$folder"
+          Copy-Item "build/Release/Comet.exe" "dist/Comet-Release.exe"
+          Copy-Item "build/Debug/Comet.exe" "dist/Comet-Debug.exe"
+          Compress-Archive -Path "dist/$folder" -DestinationPath "dist/$folder.zip"
+          Set-Location dist
+          Get-FileHash "Comet-Release.exe", "Comet-Debug.exe", "$folder.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $($_.Path | Split-Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ github.ref_name }}"
+          $folder = "Comet-Systematics-MOD-$version-win64"
+          gh release create $version `
+            "dist/Comet-Release.exe" "dist/Comet-Debug.exe" "dist/$folder.zip" "dist/SHA256SUMS.txt" `
+            --title "Comet $version" --generate-notes

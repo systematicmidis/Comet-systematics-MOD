@@ -25,12 +25,11 @@ private:
 	void DrawBuildSection();
 
 	UpdateChecker* checker = nullptr;
-	UpdateChecker::Source selectedSource = UpdateChecker::Source::Official;
+	UpdateChecker::Source selectedSource = UpdateChecker::DEFAULT_SOURCE;
 	UpdateChecker::UpdateCheckResult result{};
 	bool hasResult = false;
 	std::shared_ptr<UpdateBuilder> builder;
 
-	// Which build to install and how to get it; both are chosen in the dialog.
+	// Which prebuilt build to install; it is chosen in the dialog. Nothing is compiled.
 	bool debugBuild = false;
-	bool downloadExe = false;
 };

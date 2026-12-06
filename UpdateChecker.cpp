@@ -99,6 +99,86 @@ namespace
 
 		return message;
 	}
+
+	bool IsVersionTag(std::string_view tag)
+	{
+		return tag.size() >= 2 && (tag[0] == 'v' || tag[0] == 'V') &&
+			tag[1] >= '0' && tag[1] <= '9';
+	}
+
+	struct ReleaseListing
+	{
+		bool ok = false;
+		bool hasRelease = false;
+		Version version{};
+		std::string tag;
+		std::string pageUrl;
+		std::string error;
+		nlohmann::json release;
+	};
+
+	// /releases/latest leaves out pre-releases, so a version published that way would
+	// never be offered. The list is read instead and the highest release is picked from it.
+	ReleaseListing FindLatestRelease(const UpdateChecker::SourceInfo& info)
+	{
+		ReleaseListing result;
+
+		const HttpResponse response = HttpGet("https://api.github.com/repos/" +
+			std::string(info.repo) + "/releases?per_page=30");
+
+		if (response.code != CURLE_OK)
+		{
+			result.error = "Could not reach GitHub (" +
+				std::string(curl_easy_strerror(response.code)) + ").";
+			return result;
+		}
+
+		// A repository without releases answers 200 with an empty list. A 404 means the
+		// repository itself was not found, which is equally nothing to offer.
+		if (response.status == 404)
+		{
+			result.ok = true;
+			return result;
+		}
+
+		if (response.status != 200)
+		{
+			result.error = "GitHub returned HTTP " + std::to_string(response.status) +
+				" when asked for the releases.";
+			return result;
+		}
+
+		auto json = nlohmann::json::parse(response.body, nullptr, false);
+		if (json.is_discarded() || !json.is_array())
+		{
+			result.error = "GitHub sent back something that isn't valid JSON.";
+			return result;
+		}
+
+		result.ok = true;
+
+		for (const auto& release : json)
+		{
+			if (!release.is_object() || release.value("draft", false))
+				continue;
+
+			const std::string tag = release.value("tag_name", std::string());
+			if (!IsVersionTag(tag))
+				continue;
+
+			const Version version = Version::Parse(tag);
+			if (result.hasRelease && !(version > result.version))
+				continue;
+
+			result.hasRelease = true;
+			result.version = version;
+			result.tag = tag;
+			result.pageUrl = release.value("html_url", std::string(info.repoUrl));
+			result.release = release;
+		}
+
+		return result;
+	}
 }
 
 Version Version::Parse(std::string_view str)
@@ -117,8 +197,10 @@ Version Version::Parse(std::string_view str)
 		str.remove_suffix(1);
 	}
 
+	// The view points into the tag, so it is not null-terminated; sscanf needs a copy.
+	const std::string numbers(str);
 	Version v{};
-	std::sscanf(str.data(), "%d.%d.%d", &v.major, &v.minor, &v.patch);
+	std::sscanf(numbers.c_str(), "%d.%d.%d", &v.major, &v.minor, &v.patch);
 	v.stage = stage;
 
 	return v;
@@ -183,73 +265,110 @@ UpdateChecker::SourcePackage UpdateChecker::ResolvePackage(Source source)
 	return package;
 }
 
+UpdateChecker::ReleaseInfo UpdateChecker::ResolveLatestRelease(Source source)
+{
+	const ReleaseListing listing = FindLatestRelease(GetSourceInfo(source));
+
+	ReleaseInfo result;
+	result.hasRelease = listing.hasRelease;
+	result.version = listing.version;
+	result.tag = listing.tag;
+	result.pageUrl = listing.pageUrl;
+	result.error = listing.error;
+	return result;
+}
+
 UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool debug)
 {
 	const SourceInfo& info = GetSourceInfo(source);
 
 	ReleaseExe result;
 	result.assetName = debug ? "Comet-Debug.exe" : "Comet-Release.exe";
+	result.exeName = result.assetName;
+	result.downloadName = result.assetName;
 
-	const HttpResponse response = HttpGet("https://api.github.com/repos/" + std::string(info.repo) +
-		"/releases/latest");
+	const ReleaseListing listing = FindLatestRelease(info);
 
-	if (response.code != CURLE_OK)
+	if (!listing.error.empty())
 	{
-		result.error = "Could not reach GitHub (" + std::string(curl_easy_strerror(response.code)) + ").";
+		result.error = listing.error;
 		return result;
 	}
 
-	if (response.status == 404)
+	if (!listing.hasRelease)
 	{
-		result.error = std::string(info.repo) + " has no releases yet, so there is no prebuilt exe to "
-			"download. Choose \"Build the source\" instead.";
+		result.error = std::string(info.repo) +
+			" has no releases yet, so there is no prebuilt build to download. Publish the "
+			"release first.";
 		return result;
 	}
 
-	if (response.status != 200)
-	{
-		result.error = "GitHub returned HTTP " + std::to_string(response.status) +
-			" when asked for the newest release.";
-		return result;
-	}
+	result.tag = listing.tag;
+	result.pageUrl = listing.pageUrl;
 
-	auto json = nlohmann::json::parse(response.body, nullptr, false);
-	if (json.is_discarded())
-	{
-		result.error = "GitHub sent back something that isn't valid JSON.";
-		return result;
-	}
+	std::string archiveUrl;
+	std::string archiveName;
+	std::string exeUrl;
+	std::string exeName;
 
-	result.tag = json.value("tag_name", "");
-	result.pageUrl = json.value("html_url", std::string(info.repoUrl));
-
-	for (const auto& asset : json.value("assets", nlohmann::json::array()))
+	for (const auto& asset : listing.release.value("assets", nlohmann::json::array()))
 	{
 		if (!asset.is_object())
 			continue;
 
-		const std::string name = asset.value("name", "");
-		const std::string url = asset.value("browser_download_url", "");
+		const std::string name = asset.value("name", std::string());
+		const std::string url = asset.value("browser_download_url", std::string());
 		if (name.empty() || url.empty())
 			continue;
 
-		// The file name is the build type. A tag or version in front of it is fine as long as the
-		// name ends with the one that was asked for.
+		// The file name is the build type. A tag or version in front of it is fine as
+		// long as the name ends with the one that was asked for.
 		const bool matches = name == result.assetName ||
 			(name.size() > result.assetName.size() &&
-				name.compare(name.size() - result.assetName.size(), result.assetName.size(), result.assetName) == 0);
+				name.compare(name.size() - result.assetName.size(),
+					result.assetName.size(), result.assetName) == 0);
 
-		if (!matches)
-			continue;
+		// A release that carries the whole win64 folder is used for a release build even
+		// when it also attaches the bare exe: the assets are then updated with the exe
+		// instead of keeping the old ones. A debug build always comes from its own exe,
+		// because the folder holds the release build.
+		if (!debug && archiveUrl.empty() && name.size() > 4 &&
+			name.find("win64") != std::string::npos &&
+			(name.compare(name.size() - 4, 4, ".zip") == 0 ||
+				name.compare(name.size() - 4, 4, ".ZIP") == 0))
+		{
+			archiveUrl = url;
+			archiveName = name;
+		}
 
-		result.assetName = name;
-		result.downloadUrl = url;
+		if (matches && exeUrl.empty())
+		{
+			exeUrl = url;
+			exeName = name;
+		}
+	}
+
+	if (debug ? !exeUrl.empty() : !archiveUrl.empty())
+	{
+		result.downloadName = debug ? exeName : archiveName;
+		result.downloadUrl = debug ? exeUrl : archiveUrl;
+		result.archive = !debug;
 		result.ok = true;
 		return result;
 	}
 
-	result.error = "The newest release (" + (result.tag.empty() ? std::string("untagged") : result.tag) +
-		") does not carry " + result.assetName + ". Attach it to the release, or choose \"Build the source\".";
+	if (!exeUrl.empty())
+	{
+		result.downloadName = exeName;
+		result.downloadUrl = exeUrl;
+		result.ok = true;
+		return result;
+	}
+
+	result.error = "The newest release (" +
+		(listing.tag.empty() ? std::string("untagged") : listing.tag) +
+		") does not carry " + result.assetName +
+		" or a win64 zip holding it. Attach it to the release.";
 	return result;
 }
 
@@ -304,34 +423,31 @@ UpdateChecker::UpdateCheckResult UpdateChecker::CheckForUpdate(Source source)
 #pragma endregion
 
 #pragma region Github release retrieval
-		// Repositories without releases (like a personal mod branch) answer 404 here; that is
-		// normal and the commit date below still decides the result.
-		bool hasRelease = false;
-		Version latestRelease{};
-		std::string releaseUrl;
-
-		HttpResponse releaseResponse = HttpGet("https://api.github.com/repos/" + std::string(info.repo) + "/releases/latest");
-		if (releaseResponse.code == CURLE_OK && releaseResponse.status == 200)
-		{
-			auto releaseJson = nlohmann::json::parse(releaseResponse.body, nullptr, false);
-			if (!releaseJson.is_discarded())
-			{
-				const std::string tag = releaseJson.value("tag_name", "");
-				if (!tag.empty())
-				{
-					hasRelease = true;
-					latestRelease = Version::Parse(tag);
-					releaseUrl = releaseJson.value("html_url", std::string(info.repoUrl));
-				}
-			}
-		}
+		const ReleaseListing listing = FindLatestRelease(info);
 #pragma endregion
 
-		if (hasRelease && latestRelease > currVersion)
+		// A release decides whether a released build is current. The branch's commits
+		// decide only for a build newer than every release (a development build);
+		// otherwise the release commit made after the build would keep nagging right
+		// after installing the update.
+		if (listing.ok && listing.hasRelease)
 		{
-			std::cout << "  Update available: " << latestRelease.ToString() << std::endl;
-			return { UpdateStatus::UPDATE_AVAILABLE, releaseUrl,
-				"A new release (" + latestRelease.ToString() + ") is available." };
+			if (listing.version > currVersion)
+			{
+				std::cout << "  Update available: " << listing.version.ToString() << std::endl;
+				return { UpdateStatus::UPDATE_AVAILABLE, listing.pageUrl,
+					"A new release (" + listing.version.ToString() + ") is available." };
+			}
+
+			if (!(currVersion > listing.version))
+			{
+				std::cout << "  Already up to date (newest release " << listing.tag << ")." << std::endl;
+				std::cout << "  Retrieved commit: " << commitLabel << " on " << info.branch << std::endl;
+				std::cout << "  Build (current) version: " << COMET_VERSION << std::endl;
+
+				return { UpdateStatus::UP_TO_DATE, listing.pageUrl,
+					"Newest release: " + listing.tag };
+			}
 		}
 
 		// No release past this build, so the branch's newest commit decides. A commit from the
