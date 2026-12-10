@@ -54,6 +54,10 @@ public:
 
     ThemeColors colors;
     ThemeInfo info;
+
+    // Whether the native window title bars should use Windows' dark title bar.
+    // Only Comet's own dark theme sets this.
+    bool darkTitleBar = false;
 };
 
 class ThemesList

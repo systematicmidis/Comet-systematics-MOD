@@ -66,8 +66,10 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			graph.enabled = graphSec->GetBoolean("enabled", false);
 			graph.separate = graphSec->GetBoolean("separate", false);
 			graph.windowSeconds = graphSec->GetFloat("windowSeconds", 10.0f);
-			graph.widthFraction = graphSec->GetFloat("widthFraction", 0.32f);
-			graph.heightFraction = graphSec->GetFloat("heightFraction", 0.40f);
+			// The settings offer 10-100%, so a stray value from an older config is brought back
+			// into range instead of leaving the graph sized off the window.
+			graph.widthFraction = std::clamp(graphSec->GetFloat("widthFraction", 0.32f), 0.1f, 1.0f);
+			graph.heightFraction = std::clamp(graphSec->GetFloat("heightFraction", 0.40f), 0.1f, 1.0f);
 			graph.zoomOutMinSeconds = graphSec->GetFloat("zoomOutMinSeconds", 1.0f);
 			graph.zoomOutMaxSeconds = graphSec->GetFloat("zoomOutMaxSeconds", 3.0f);
 			graph.alignment = static_cast<NoteCounterAlignment>(graphSec->GetInt("alignment", static_cast<int>(NoteCounterAlignment::TopLeft)));
@@ -94,6 +96,7 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			midi.multithreadedLoading = midiSec->GetBoolean("multithreaded", true);
 			midi.timeBasedLoading = midiSec->GetBoolean("timeBased", false);
 			midi.cjcmcgPath = midiSec->GetString("cjcmcgPath", "");
+			midi.cjcmcgStretch = midiSec->GetBoolean("cjcmcgStretch", false);
 
 			this->midi = midi;
 		}
@@ -120,19 +123,32 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			multiplier.randomizePresets = multiplierSec->GetBoolean("randomizePresets", false);
 			multiplier.multiplyGraph = multiplierSec->GetBoolean("multiplyGraph", true);
 
-			// Tracks the multiplier leaves alone. Stored as a sequence so it can grow with the file.
-			const YAML::Node unmultiplied = root["multiplier"] && root["multiplier"]["unmultipliedTracks"]
-				? root["multiplier"]["unmultipliedTracks"]
-				: YAML::Node();
+			// Per-track weights. Every note packs at most 13 bits of track index, so anything
+			// larger is junk.
+			const YAML::Node weights = root["multiplier"]["trackWeights"];
+			if (weights && weights.IsSequence())
+			{
+				for (const YAML::Node& entry : weights)
+				{
+					if (!entry.IsMap()) continue;
 
+					const int track = entry["track"].as<int>(-1);
+					const int weight = entry["weight"].as<int>(-1);
+					if (track >= 0 && track < 8192 && weight >= 0)
+						multiplier.SetTrackWeight((uint16_t)track, (uint16_t)weight);
+				}
+			}
+
+			// Older configs stored only the tracks the multiplier left alone; weight 0 is exactly
+			// that, so a saved selection survives the upgrade.
+			const YAML::Node unmultiplied = root["multiplier"]["unmultipliedTracks"];
 			if (unmultiplied && unmultiplied.IsSequence())
 			{
 				for (const YAML::Node& entry : unmultiplied)
 				{
-					// Every note packs at most 13 bits of track index, so anything larger is junk.
 					const int track = entry.as<int>(-1);
 					if (track >= 0 && track < 8192)
-						multiplier.unmultipliedTracks.push_back((uint16_t)track);
+						multiplier.SetTrackWeight((uint16_t)track, 0);
 				}
 			}
 
@@ -236,6 +252,7 @@ void MIDIPlayerConfig::SaveConfig()
 	config["midi"]["multithreaded"] = midi.multithreadedLoading;
 	config["midi"]["timeBased"] = midi.timeBasedLoading;
 	config["midi"]["cjcmcgPath"] = midi.cjcmcgPath;
+	config["midi"]["cjcmcgStretch"] = midi.cjcmcgStretch;
 
 	config["navigation"]["alwaysHideBar"] = navigation.alwaysHideBar;
 	config["navigation"]["seekForwardSeconds"] = navigation.seekForwardSeconds;
@@ -247,9 +264,14 @@ void MIDIPlayerConfig::SaveConfig()
 	config["multiplier"]["npsPolyThreshold"] = (long long)multiplier.npsPolyBoostThreshold;
 	config["multiplier"]["randomizePresets"] = multiplier.randomizePresets;
 	config["multiplier"]["multiplyGraph"] = multiplier.multiplyGraph;
-	config["multiplier"]["unmultipliedTracks"] = YAML::Node(YAML::NodeType::Sequence);
-	for (uint16_t track : multiplier.unmultipliedTracks)
-		config["multiplier"]["unmultipliedTracks"].push_back((int)track);
+	config["multiplier"]["trackWeights"] = YAML::Node(YAML::NodeType::Sequence);
+	for (const MIDIPlayerConfig::TrackWeight& entry : multiplier.trackWeights)
+	{
+		YAML::Node node;
+		node["track"] = (int)entry.track;
+		node["weight"] = (int)entry.weight;
+		config["multiplier"]["trackWeights"].push_back(node);
+	}
 
 	config["crashReports"]["enabled"] = crashReports.enabled;
 

@@ -25,3 +25,27 @@ void SetNativeOwner(GLFWwindow* child, GLFWwindow* parent)
 			glfwGetX11Window(parent));
 #endif
 }
+
+void RestoreOwnerFocus(GLFWwindow* child, GLFWwindow* parent)
+{
+#if defined(_WIN32)
+	if (child == nullptr || parent == nullptr) return;
+
+	HWND childHwnd = glfwGetWin32Window(child);
+	HWND parentHwnd = glfwGetWin32Window(parent);
+	if (childHwnd == nullptr || parentHwnd == nullptr) return;
+
+	// Only when Comet still owns the foreground: a dialog that closes on its own (a finished
+	// load, for example) must not pull the user back while they work in another application.
+	if (GetForegroundWindow() != childHwnd) return;
+
+	// The owner can also have been minimized or hidden along with its dialog.
+	if (IsIconic(parentHwnd)) ShowWindow(parentHwnd, SW_RESTORE);
+	else if (!IsWindowVisible(parentHwnd)) ShowWindow(parentHwnd, SW_SHOW);
+
+	SetForegroundWindow(parentHwnd);
+#else
+	(void)child;
+	(void)parent;
+#endif
+}

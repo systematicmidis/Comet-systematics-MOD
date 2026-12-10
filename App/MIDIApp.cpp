@@ -51,15 +51,28 @@
 #include "IntroWatermark.h"
 #include "stb_image.h"
 
+#include "Debug/Logger.h"
+
+namespace
+{
+	// REFACTOR: one caller per translation unit; Debug/Logger.h stays out of pch.h by design.
+	static inline Logger::LogCaller logger = Logger::GetCaller("MIDIApp");
+}
+
 MIDIApp::MIDIApp(MainWindow* mainWindow)
 {
+	// REFACTOR: per-step Debug logging for startup. NOTE: `this->mainWindow` is only assigned at the
+	// end of the constructor, so nothing here may dereference it.
 	config = MIDIPlayerConfig{};
+	logger.Debug("MIDIApp init: loading config");
 	config.LoadConfigOrDefault();
 
 	localization = std::make_unique<Localization>();
+	logger.Debug("MIDIApp init: preloading languages");
 	localization->PreloadLanguages();
 	SetLanguage(config.app.language);
 
+	logger.Debug("MIDIApp init: creating render view, timer and navigation bar");
 	renderView = std::make_shared<RenderView>();
 	timer = std::make_shared<MIDITimer>();
 	navigationBar = std::make_unique<NavigationBar>(this, renderView.get());
@@ -71,13 +84,30 @@ MIDIApp::MIDIApp(MainWindow* mainWindow)
 	overlays.emplace_back(std::make_unique<NoteCounterRenderer>(noteCounterInfo, this));
 	overlays.emplace_back(std::make_unique<StatsOverlayRenderer>(this));
 	overlays.emplace_back(std::make_unique<GraphOverlayRenderer>(this));
+	logger.Debug("MIDIApp init: loading models");
 	Models::LoadModels();
 
 	this->mainWindow = mainWindow;
+	logger.Info("MIDIApp initialized");
 }
 
 MIDIApp::~MIDIApp()
 {
+	// A detached loading thread must not outlive the app it reports to. Stop it and give it a
+	// moment to unwind before the members it writes are destroyed.
+	if (activeLoader && loading.load())
+	{
+		activeLoader->Stop();
+		for (int i = 0; i < 500 && loading.load(); ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+		// The loading thread is detached and reads the loader, so it cannot be freed from under
+		// it. If it is still unwinding after the wait, the process is exiting anyway: let the
+		// system reclaim the loader instead of deleting an object a live thread still uses.
+		if (loading.load())
+			activeLoader.release();
+	}
+
 	if (midiAudio)
 	{
 		config.audioSettings = midiAudio->GetSettings();
@@ -95,7 +125,12 @@ MIDIApp::~MIDIApp()
 void MIDIApp::SetLanguage(const std::string& id)
 {
 	std::string lang = id;
-	if (!localization->LanguageExists(id)) lang = "en-US";
+	// REFACTOR: the silent en-US fallback made a missing language impossible to diagnose.
+	if (!localization->LanguageExists(id))
+	{
+		logger.Warn("Language \"{}\" is unavailable - falling back to en-US", id);
+		lang = "en-US";
+	}
 
 	config.app.language = lang;
 	localization->LoadLanguage(lang);
@@ -148,10 +183,18 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 	hasPendingSeq.store(false);
 
 	loading.store(true);
-	std::unique_ptr<AbstractMIDILoader> loader = CreateLoader(path, archiveEntry);
-	prog = loader.get();
+	{
+		std::lock_guard<std::mutex> errorLock(loadErrorMutex);
+		pendingLoadError.clear();
+	}
 
-	std::thread([this, loader = std::move(loader), pathStr = std::string(path),
+	// The app owns the loader, not the loading thread: the loading dialog reads its progress
+	// while the parse runs, so it has to stay alive until the UI has seen the load finish.
+	activeLoader = CreateLoader(path, archiveEntry);
+	AbstractMIDILoader* loader = activeLoader.get();
+	prog = loader;
+
+	std::thread([this, loader, pathStr = std::string(path),
 		entryStr = archiveEntry]() {
 		std::unique_ptr<MIDISequence> seq;
 
@@ -162,7 +205,7 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 		report.entry = entryStr;
 
 		std::error_code fileError;
-		const auto fileSize = std::filesystem::file_size(std::filesystem::u8path(pathStr), fileError);
+		const auto fileSize = std::filesystem::file_size(Utils::PathFromUtf8(pathStr), fileError);
 		if (!fileError) report.fileBytes = (long long)fileSize;
 
 		try
@@ -173,23 +216,42 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 			long endMs = static_cast<long>(Utils::GetCurrTime<std::chrono::milliseconds>());
 
 			report.parseMilliseconds = endMs - startMs;
-			std::cout << "Loaded in " << report.parseMilliseconds << "ms" << std::endl;
+			logger.Info("Loaded {} in {} ms", pathStr, report.parseMilliseconds);
 		}
-		catch (const std::runtime_error& e)
+		catch (const std::bad_alloc&)
 		{
-			std::cout << "An error occured while loading the MIDI.\n" << e.what() << std::endl;
+			logger.Error("Failed to load {}: not enough memory for this file", pathStr);
 
-			if (this->prog == loader.get())
-				this->prog = nullptr;
+			std::lock_guard<std::mutex> errorLock(loadErrorMutex);
+			pendingLoadError = "Comet ran out of memory while loading this MIDI. The file is too "
+				"large to hold in RAM on this machine. Close other applications to free memory, or "
+				"try a smaller version of the file.";
+
+			this->loading.store(false);
+			return;
+		}
+		catch (const std::exception& e)
+		{
+			logger.Error("Failed to load {}: {}", pathStr, e.what());
+
+			std::lock_guard<std::mutex> errorLock(loadErrorMutex);
+			pendingLoadError = std::string("This MIDI could not be loaded: ") + e.what();
+
+			this->loading.store(false);
+			return;
+		}
+		catch (...)
+		{
+			logger.Error("Failed to load {}: unknown error", pathStr);
+
+			std::lock_guard<std::mutex> errorLock(loadErrorMutex);
+			pendingLoadError = "This MIDI could not be loaded: an unknown error occurred while reading it.";
 
 			this->loading.store(false);
 			return;
 		}
 
-		bool hasStopped = this->prog->hasStopped.load();
-
-		if (this->prog == loader.get())
-			this->prog = nullptr;
+		bool hasStopped = loader->hasStopped.load();
 
 		if (!hasStopped && seq)
 		{
@@ -203,16 +265,29 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 			report.timeBased = seq->timeBased;
 			report.lengthSeconds = seq->CalcLengthMilliseconds() / 1000.0;
 
+			const AbstractMIDILoader::LoadDetails& details = loader->GetDetails();
+			report.uniqueNotes = details.uniqueNotes;
+			report.storedNotes = details.storedNotes;
+			report.repeatedTracks = details.repeatedTracks;
+			report.entryBytes = details.entryBytes;
+			report.mergeBytes = details.mergeBytes;
+			report.decodeMilliseconds = details.decodeMs;
+			report.mergeMilliseconds = details.mergeMs;
+			report.indexMilliseconds = details.indexMs;
+
 			for (size_t key = 0; key < MIDI_KEYS; key++)
 			{
 				if (seq->mergedNotes[key].Size() > 0)
 					report.keysUsed++;
 			}
 
-			this->pendingTitle = std::filesystem::path(pathStr).filename().string();
+			const auto titleU8 = Utils::PathFromUtf8(pathStr).filename().u8string();
+			this->pendingTitle = std::string(titleU8.begin(), titleU8.end());
 			seq->SetSequenceID(MIDISequence::NextSequenceID()); // will be used for rebuilding key index data
 
 			loader->SetName("Building note index...");
+			// Phase only - the per-key loop below stays silent for performance.
+			logger.Debug("MIDI phase: building the note index");
 			auto data = std::make_unique<KeyNoteIndexData>();
 			data->sourceSequenceID = seq->GetSequenceID();
 
@@ -234,6 +309,7 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 			this->pendingLoadReport = report;
 			this->pendingSeq = std::move(seq);
 			this->hasPendingSeq.store(true);
+			logger.Info("MIDI ready for playback: {}", this->pendingTitle);
 		}
 
 		this->loading.store(false);
@@ -287,13 +363,38 @@ void MIDIApp::UpdatePendingSequence()
 	}
 	seqLength = seq->CalcLengthMilliseconds() / 1000.0;
 
-	midiAudio->Start(seq, this->timer);
+	try
+	{
+		midiAudio->Start(seq, this->timer);
+	}
+	catch (const std::exception& e)
+	{
+		// Audio is optional: a song still plays visually when its engine cannot start.
+		std::cout << "Audio could not start for this song: " << e.what() << std::endl;
+	}
 	timer->ClearFlags();
 	timer->Start(-3.0);
 	mainWindow->SetTitleInfo(pendingTitle);
 
 	// kick off the "Now playing" card
 	previewIntroStart = Utils::GetCurrTime<std::chrono::microseconds>() / 1000000.0;
+
+	// The sequence owns every note the renderer and the player read from here on, so the loader
+	// and its mapped file are not needed any more. The only case where it stays is a load that
+	// was queued while this one was finishing: that already replaced activeLoader and set
+	// `loading`, and this must not free the loader that is currently parsing.
+	if (!loading.load())
+		ReleaseLoader();
+}
+
+void MIDIApp::ReleaseLoader()
+{
+	// The loading dialog asks for the progress pointer on every frame and only uses it on this
+	// same thread, so clearing it here (before the loader goes away) means it can never end up
+	// reading a loader that has been freed. Nothing else keeps the loader alive: the loading
+	// thread is finished with it by the time the sequence is published.
+	prog = nullptr;
+	activeLoader.reset();
 }
 
 void MIDIApp::DrawIntroWatermark()
@@ -514,7 +615,8 @@ void MIDIApp::LoadIntroLogo()
 	unsigned char* px = stbi_load("./assets/icons/icon512.png", &w, &h, &channels, 4);
 	if (!px)
 	{
-		std::cout << "Failed to load intro logo." << std::endl;
+		// REFACTOR: non-fatal resource miss, so Warn rather than Error; routed through the logger.
+		logger.Warn("Failed to load the intro logo (assets/icons/icon512.png) - skipping the intro image");
 		return;
 	}
 
@@ -563,6 +665,11 @@ void MIDIApp::Update()
 {
 	StartPendingLoad();
 	UpdatePendingSequence();
+
+	// A load that failed or was cancelled has nothing to apply. Once it has stopped it is
+	// released here as well, so a damaged file does not keep its buffers for the session.
+	if (activeLoader && !loading.load())
+		ReleaseLoader();
 
 	ImVec4 bgColor = config.render.GetBackground();
 	renderFramebuffer->Bind();
@@ -690,10 +797,23 @@ void MIDIApp::UpdateOverlayRates()
 
 	const double seconds = timer ? timer->Elapsed() : 0.0;
 
+	MIDISequence* seq = GetRendererSequence();
+
 	// A loaded chart drives the counter and the graph, whatever the MIDI's own notes are.
 	if (counterChart && counterScan)
 	{
-		counterScan->Update(counterChart.get(), seconds);
+		// A chart authored against another cut of the song has its own timeline; stretch it onto
+		// this song's so the counter keeps up with the video.
+		double chartSeconds = seconds;
+		if (config.midi.cjcmcgStretch && seq != nullptr)
+		{
+			const double songSeconds = seq->CalcLengthMilliseconds() / 1000.0;
+			const double chartTotal = counterChart->LengthSeconds();
+			if (songSeconds > 0.5 && chartTotal > 0.5)
+				chartSeconds = seconds * (chartTotal / songSeconds);
+		}
+
+		counterScan->Update(counterChart.get(), chartSeconds);
 
 		noteCounterInfo->notesPassed = counterScan->NotesPassed();
 		noteCounterInfo->notesPerSecond = counterScan->NotesPerSecond();
@@ -701,12 +821,14 @@ void MIDIApp::UpdateOverlayRates()
 		return;
 	}
 
-	MIDISequence* seq = GetRendererSequence();
 	if (seq == nullptr || overlayTrackCounter == nullptr)
 		return;
 
-	// Nothing to split when every track is multiplied.
-	if (!config.multiplier.IsActive() || !config.multiplier.SplitsTracks())
+	RebuildOverlayWeights(seq);
+
+	// With every track at 1x and no repeats the renderers' own count is already exact, so the
+	// walker stays off and an ordinary file costs nothing.
+	if (!NeedsWeightedCounts())
 		return;
 
 	// The track counter walks NoteSequence::tick, so the playhead is converted into the same
@@ -715,12 +837,58 @@ void MIDIApp::UpdateOverlayRates()
 	if (TempoMap* map = seq->GetTempoMap())
 		threshold = map->SecsToTicksFromMap(seq->resolution, seconds);
 
-	overlayTrackCounter->Update(seq, seconds, threshold, config.multiplier.unmultipliedTracks,
+	overlayTrackCounter->Update(seq, seconds, threshold, overlayWeights,
 		noteCounterInfo->polyphony.shown);
 
-	plainPlayedNotes = overlayTrackCounter->PlayedPlain();
-	plainNotesPerSecond = overlayTrackCounter->PlainNotesPerSecond();
+	const uint64_t plain = overlayTrackCounter->PlayedPlain();
+
+	// The counter's own formula is (count - plain) x multiplier + plain, so feeding it the weighted
+	// count with the plain share separated gives every track its own factor.
+	noteCounterInfo->notesPassed = overlayTrackCounter->PlayedWeighted() + plain;
+	noteCounterInfo->notesPerSecond = overlayTrackCounter->NotesPerSecondWeighted()
+		+ overlayTrackCounter->NotesPerSecondPlain();
+	noteCounterInfo->polyphony = overlayTrackCounter->PolyphonyWeighted()
+		+ overlayTrackCounter->PolyphonyPlain();
+
+	plainPlayedNotes = plain;
+	plainNotesPerSecond = overlayTrackCounter->NotesPerSecondPlain();
 	plainPolyphonyNotes = overlayTrackCounter->PolyphonyPlain();
+}
+
+void MIDIApp::RebuildOverlayWeights(MIDISequence* sequence)
+{
+	if (sequence == overlayWeightsSequence && config.multiplier.trackWeights == overlayWeightsConfig)
+		return;
+
+	overlayWeightsSequence = sequence;
+	overlayWeightsConfig = config.multiplier.trackWeights;
+
+	const size_t trackCount = std::max<size_t>(1, sequence->noteTrackCount);
+	overlayWeights.assign(trackCount, 1);
+
+	// A track's resolved weight is how hard its own multiplier farms it times how many identical
+	// copies of it the file held, so a collapsed repeat still counts every note it stands for.
+	const std::vector<uint32_t>& multiplicity = sequence->noteTrackMultiplicity;
+	for (size_t track = 0; track < trackCount; ++track)
+	{
+		const uint32_t copies = track < multiplicity.size() && multiplicity[track] > 0
+			? multiplicity[track] : 1u;
+		overlayWeights[track] = copies * (uint32_t)config.multiplier.WeightFor((uint16_t)track);
+	}
+}
+
+bool MIDIApp::NeedsWeightedCounts() const
+{
+	return (overlayWeightsSequence != nullptr && overlayWeightsSequence->HasRepeatedTracks())
+		|| config.multiplier.HasTrackWeights();
+}
+
+std::string MIDIApp::TakeLoadError()
+{
+	std::lock_guard<std::mutex> lock(loadErrorMutex);
+	std::string error = std::move(pendingLoadError);
+	pendingLoadError.clear();
+	return error;
 }
 
 bool MIDIApp::LoadCounterSource(const char* path)
@@ -736,6 +904,25 @@ bool MIDIApp::LoadCounterSource(const char* path)
 
 		counterChart = chart;
 		counterSourcePath = path;
+		counterSourceWarning.clear();
+
+		// A chart made for a different cut of the song drifts away from the video without saying
+		// anything, so say it here and offer the stretch on the settings page.
+		if (MIDISequence* seq = GetRendererSequence())
+		{
+			const double songSeconds = seq->CalcLengthMilliseconds() / 1000.0;
+			const double chartSeconds = chart->LengthSeconds();
+			const double difference = chartSeconds > songSeconds ? chartSeconds - songSeconds
+				: songSeconds - chartSeconds;
+
+			if (songSeconds > 0.5 && chartSeconds > 0.5 && difference > std::max(0.5, songSeconds * 0.01))
+			{
+				counterSourceWarning = "This chart is " + Utils::FormatDuration2(chartSeconds * 1000.0)
+					+ " long but the song is " + Utils::FormatDuration2(songSeconds * 1000.0)
+					+ ". Stretch the chart to the song, or pick the chart made for this cut.";
+			}
+		}
+
 		if (counterScan)
 			counterScan->Update(chart.get(), 0.0);
 
@@ -753,6 +940,7 @@ void MIDIApp::ClearCounterSource()
 {
 	counterChart.reset();
 	counterSourcePath.clear();
+	counterSourceWarning.clear();
 	if (counterScan)
 		counterScan->Update(nullptr, 0.0);
 }

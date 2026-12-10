@@ -17,7 +17,7 @@ public:
 	MIDIOut() = default;
 	~MIDIOut();
 	void Initialize();
-	void Shutdown();
+	void Shutdown(bool terminateStream = true);
 	void SendEvent(uint32_t msg);
 private:
 	HMODULE omni = nullptr;

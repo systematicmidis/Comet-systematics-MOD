@@ -30,7 +30,7 @@ void LoadingDialog::DrawContent()
 
 		for (int i = 0; i < prog->GetBarCount(); i++)
 		{
-			double pVal = prog->GetBar(i)();
+			double pVal = prog->GetBarValue(i);
 			if (pVal > 0)
 				ImGui::ProgressBar((float)pVal, ImVec2(0.0f, 0.0f));
 		}

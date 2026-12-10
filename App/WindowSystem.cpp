@@ -9,11 +9,14 @@
 #include <glad/glad.h>
 
 #include "NativeOwner.h"
+#include "DarkTitleBar.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+
+#include "Debug/Logger.h"
 
 namespace
 {
@@ -33,6 +36,15 @@ namespace
 	};
 
 	constexpr const int FIT_SIZE_FRAMES = 3;
+
+	static inline Logger::LogCaller logger = Logger::GetCaller("WindowSystem");
+
+	// REFACTOR: GLFW reports the reason a call failed only via this callback. Registering it turns
+	// "Failed to create GLFW window" into a message with an actual error code and description.
+	void GlfwErrorCallback(int error, const char* description)
+	{
+		logger.Error("GLFW error {}: {}", error, description != nullptr ? description : "<no description>");
+	}
 }
 
 // ============================================================================
@@ -82,6 +94,10 @@ Window::Window(WindowSystem* system, GLFWwindow* handle, WindowState st, Window*
 
 	IMGUI_CHECKVERSION();
 	ctx = ImGui::CreateContext(isMain ? nullptr : system->mainAtlas);
+	// REFACTOR: a null context used to be installed silently, so every later ImGui call would
+	// dereference it; the failure is now reported (behaviour otherwise unchanged).
+	if (ctx == nullptr)
+		logger.Error("ImGui::CreateContext() returned a null context");
 	ImGui::SetCurrentContext(ctx);
 	if (isMain) system->mainAtlas = ImGui::GetIO().Fonts;
 
@@ -89,8 +105,14 @@ Window::Window(WindowSystem* system, GLFWwindow* handle, WindowState st, Window*
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 	if (!isMain) io.IniFilename = nullptr; // one ini file, owned by the main window
 
-	ImGui_ImplGlfw_InitForOpenGL(handle, true);
-	ImGui_ImplOpenGL3_Init(system->glslVersion.c_str());
+	// REFACTOR: both backend init results used to be discarded, leaving the app "GL ready" with a
+	// half-initialized UI; they are now observed (the calls still run unconditionally).
+	const bool glfwBackendReady = ImGui_ImplGlfw_InitForOpenGL(handle, true);
+	const bool glBackendReady = ImGui_ImplOpenGL3_Init(system->glslVersion.c_str());
+	if (!glfwBackendReady)
+		logger.Error("ImGui GLFW backend failed to initialize");
+	if (!glBackendReady)
+		logger.Error("ImGui OpenGL3 backend failed to initialize (GLSL \"{}\")", system->glslVersion);
 }
 
 Window::~Window()
@@ -209,7 +231,12 @@ void Window::UpdateAndRender(const std::function<void()>& ui)
 
 	EndFrame();
 	if (state.fitToContent) ApplyFitSize(wanted);
-	else if (!shown && ++framesRendered >= FIT_SIZE_FRAMES) { glfwShowWindow(handle); shown = true; }
+	else if (!shown && ++framesRendered >= FIT_SIZE_FRAMES)
+	{
+		glfwShowWindow(handle);
+		shown = true;
+		ApplyTitleBarTheme();
+	}
 	Present();
 }
 
@@ -234,6 +261,7 @@ void Window::ApplyFitSize(ImVec2 wanted)
 	{
 		glfwShowWindow(handle);
 		shown = true;
+		ApplyTitleBarTheme();
 	}
 }
 
@@ -286,6 +314,7 @@ void Window::ToggleFullscreen()
 		glfwSetWindowAttrib(handle, GLFW_DECORATED, GLFW_TRUE);
 		glfwSetWindowPos(handle, lastX, lastY);
 		glfwSetWindowSize(handle, lastW, lastH);
+		ApplyTitleBarTheme();
 	}
 	fullscreen = !fullscreen;
 }
@@ -298,6 +327,11 @@ void Window::CenterOnParent()
 	glfwGetWindowSize(parent->handle, &pw, &ph);
 	glfwGetWindowSize(handle, &w, &h);
 	glfwSetWindowPos(handle, px + (pw - w) / 2, py + (ph - h) / 2);
+}
+
+void Window::ApplyTitleBarTheme()
+{
+	DarkTitleBar::Apply(handle, system->darkTitleBars);
 }
 
 void Window::NotifyClosed()
@@ -314,8 +348,16 @@ void Window::NotifyClosed()
 
 WindowSystem::WindowSystem()
 {
+	// REFACTOR: registered before glfwInit() so initialization failures (not just window creation)
+	// are reported through the error callback instead of a bare bool.
+	glfwSetErrorCallback(&GlfwErrorCallback);
+
 	initialized = glfwInit() == GLFW_TRUE;
-	if (!initialized) std::cerr << "Failed to initialize GLFW" << std::endl;
+	// The old "// TODO: reason why glfw hasn't initialized" is resolved by GlfwErrorCallback above.
+	if (initialized)
+		logger.Info("GLFW initialized");
+	else
+		logger.Error("Failed to initialize GLFW");
 }
 
 WindowSystem::~WindowSystem()
@@ -323,6 +365,7 @@ WindowSystem::~WindowSystem()
 	// children first, main last
 	while (!windows.empty()) windows.pop_back();
 	if (initialized) glfwTerminate();
+	logger.Info("Destroyed window system");
 }
 
 Window* WindowSystem::OpenWindow(WindowState state, Window* parent)
@@ -344,8 +387,10 @@ Window* WindowSystem::OpenWindow(WindowState state, Window* parent)
 	glfwWindowHint(GLFW_RESIZABLE, state.resizable ? GLFW_TRUE : GLFW_FALSE);
 	glfwWindowHint(GLFW_VISIBLE, first ? GLFW_TRUE : GLFW_FALSE); // children show after sizing
 
-	if (first)
+		if (first)
 	{
+		logger.Info("Initializing OpenGL...");
+
 		// try the highest to lowest; first one the driver accepts wins
 		struct Attempt { int major, minor; };
 		static constexpr Attempt attempts[] = { { 4, 3 }, { 4, 2 }, { 4, 1 }, { 4, 0 }, { 3, 3 } };
@@ -353,24 +398,32 @@ Window* WindowSystem::OpenWindow(WindowState state, Window* parent)
 		{
 			glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, a.major);
 			glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, a.minor);
+			// Debug, not Error: a rejected version is expected while probing downward.
+			logger.Debug("Trying OpenGL context {}.{}", a.major, a.minor);
 			handle = glfwCreateWindow(state.width, state.height, state.title.c_str(), nullptr, nullptr);
 			if (handle) { glMajor = a.major; glMinor = a.minor; break; }
+			logger.Debug("OpenGL context {}.{} rejected by the driver", a.major, a.minor);
 		}
+
 		if (!handle)
 		{
-			std::cerr << "Failed to create GLFW window (no supported OpenGL context, need 3.3+)" << std::endl;
+			logger.Error("Failed to create GLFW window (system does not support OpenGL 3.3+). :(");
 			return nullptr;
 		}
 
 		glfwMakeContextCurrent(handle);
 		if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
 		{
-			std::cerr << "Failed to load OpenGL functions" << std::endl;
+			// The old "// TODO: glad error" is resolved: glad exposes no error string, so the failing
+			// step and the context it was loading for are named instead.
+			logger.Error("Failed to load OpenGL functions (gladLoadGLLoader returned null for the {}.{} context)", glMajor, glMinor);
 			glfwDestroyWindow(handle);
 			glfwMakeContextCurrent(nullptr);
 			return nullptr;
 		}
 		glslVersion = "#version " + std::to_string(glMajor * 100 + glMinor * 10); // 4.3 -> "#version 430"
+
+		logger.Info("OpenGL Initialization successful. Using version {}.{}", glMajor, glMinor);
 	}
 	else
 	{
@@ -379,7 +432,9 @@ Window* WindowSystem::OpenWindow(WindowState state, Window* parent)
 		handle = glfwCreateWindow(state.width, state.height, state.title.c_str(), nullptr, share);
 		if (!handle)
 		{
-			std::cerr << "Failed to create GLFW sub-window" << std::endl;
+			// The old "// TODO: get last GLFW error for child window" is resolved by GlfwErrorCallback,
+			// which has already reported the underlying reason before this line runs.
+			logger.Error("Failed to create GLFW child window.");
 			return nullptr;
 		}
 	}
@@ -390,6 +445,7 @@ Window* WindowSystem::OpenWindow(WindowState state, Window* parent)
 	if (!first) SetNativeOwner(w->handle, parent->handle);
 
 	ApplyIcon(*w);
+	w->ApplyTitleBarTheme();
 	if (!first) w->CenterOnParent();
 	return w;
 }
@@ -429,6 +485,13 @@ void WindowSystem::ReapClosed()
 	for (size_t i = windows.size(); i-- > 1;)
 	{
 		if (!windows[i]->ShouldClose()) continue;
+
+		// Closing a dialog used to leave the main window behind other applications until it
+		// was clicked on the taskbar. Hand its owner the foreground back while the closing
+		// window still exists, so Windows never picks an unrelated window in between.
+		if (Window* parent = windows[i]->parent)
+			if (!parent->ShouldClose()) RestoreOwnerFocus(windows[i]->Handle(), parent->Handle());
+
 		windows[i]->NotifyClosed();
 		windows.erase(windows.begin() + i);
 	}
@@ -467,6 +530,14 @@ void WindowSystem::SetDefaultIcon(int width, int height, const unsigned char* rg
 	iconH = height;
 	iconPixels.assign(rgba, rgba + (size_t)width * height * 4);
 	for (auto& w : windows) ApplyIcon(*w);
+}
+
+void WindowSystem::SetDarkTitleBars(bool dark)
+{
+	darkTitleBars = dark;
+
+	for (auto& w : windows)
+		w->ApplyTitleBarTheme();
 }
 
 void WindowSystem::ApplyIcon(Window& w)

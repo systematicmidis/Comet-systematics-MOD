@@ -286,6 +286,11 @@ void SettingsDialog::DrawAppTab()
 
 						app->GetThemeList()->SetThemeAndApply(themeIdx);
 
+						// The native title bars follow the theme too, including this settings
+						// window and every other Comet dialog.
+						if (system != nullptr)
+							system->SetDarkTitleBars(themePtr->darkTitleBar);
+
 						ThemeInfo& themeInfo = themePtr->info;
 						std::cout << "Loaded \"" << themeInfo.name << "\"" << std::endl
 							<< "  By " << themeInfo.author << std::endl
@@ -659,6 +664,16 @@ void SettingsDialog::DrawVisualTab()
 				FontList* fontList = app->GetFontList();
 				std::vector<FontEntry>& fonts = fontList->GetFonts();
 
+				// A font copied into assets/fonts while this page is open is added to the
+				// list, and to the atlas, without restarting Comet.
+				static double nextFontRefresh = 0.0;
+				const double now = ImGui::GetTime();
+				if (now >= nextFontRefresh)
+				{
+					nextFontRefresh = now + 1.0;
+					fontList->Refresh();
+				}
+
 				const NoteCounterAlignment alignment = config->overlayInfo.overlayAlignment;
 				const NoteCounterStyle style = config->overlayInfo.overlayStyle;
 
@@ -864,6 +879,12 @@ void SettingsDialog::DrawVisualTab()
 					ImGui::EndTable();
 				}
 
+				ImGui::Spacing();
+				ImGui::Spacing();
+				ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.graph").c_str());
+				ImGui::Spacing();
+				DrawGraphPanel();
+
 				break;
 			}
 			}
@@ -924,25 +945,32 @@ void SettingsDialog::DrawAudioTab()
 void SettingsDialog::DrawMIDITab()
 {
 	auto* config = app->GetConfig();
-	Localization* localization = app->GetLocalization();
 
-	ForumLayout layout("##midiSettings");
+	{
+		ForumLayout layout("##midiSettings");
 
-	layout.AddField("##midiThreads",
-		TRANSLATE("dialog.settings.midi.threads").c_str(),
-		[&]()
-		{
-			if (ImGui::RadioButton(TRANSLATE("dialog.settings.midi.threads.0").c_str(), !config->midi.multithreadedLoading))
-				config->midi.multithreadedLoading = false;
+		layout.AddField("##midiThreads",
+			TRANSLATE("dialog.settings.midi.threads").c_str(),
+			[&]()
+			{
+				if (ImGui::RadioButton(TRANSLATE("dialog.settings.midi.threads.0").c_str(), !config->midi.multithreadedLoading))
+					config->midi.multithreadedLoading = false;
 
-			if (ImGui::RadioButton(TRANSLATE("dialog.settings.midi.threads.1").c_str(), config->midi.multithreadedLoading))
-				config->midi.multithreadedLoading = true;
-		});
+				if (ImGui::RadioButton(TRANSLATE("dialog.settings.midi.threads.1").c_str(), config->midi.multithreadedLoading))
+					config->midi.multithreadedLoading = true;
+			});
 
-	layout.AddField("##timebasedLoading",
-		TRANSLATE("dialog.settings.midi.time").c_str(),
-		[&]()
-		{
-			ImGui::Checkbox("##timebasedLoading", &config->midi.timeBasedLoading);
-		});
+		layout.AddField("##timebasedLoading",
+			TRANSLATE("dialog.settings.midi.time").c_str(),
+			[&]()
+			{
+				ImGui::Checkbox("##timebasedLoading", &config->midi.timeBasedLoading);
+			});
+	}
+
+	ImGui::Spacing();
+	ImGui::Spacing();
+	ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.source").c_str());
+	ImGui::Spacing();
+	DrawCounterSourcePanel();
 }

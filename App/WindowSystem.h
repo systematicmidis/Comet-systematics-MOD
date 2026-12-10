@@ -79,6 +79,7 @@ private:
 
 	void ApplyFitSize(ImVec2 wanted);
 	void NotifyClosed();
+	void ApplyTitleBarTheme();
 
 	WindowSystem* system;
 	GLFWwindow* handle;
@@ -117,6 +118,10 @@ public:
 	ImFontAtlas* GetSharedAtlas() { return mainAtlas; }
 	void SetDefaultIcon(int width, int height, const unsigned char* rgba);
 
+	// Switches every Comet window (the main one and each dialog) to a dark or light
+	// native title bar. Windows created later inherit the current value.
+	void SetDarkTitleBars(bool dark);
+
 	int GetGLMajor() const { return glMajor; }
 	int GetGLMinor() const { return glMinor; }
 	bool HasGLVersion(int major, int minor) const
@@ -131,6 +136,8 @@ private:
 	ImGuiStyle CopyMainStyle() const;
 	void ApplyIcon(Window& w);
 	void ReapClosed();
+
+	bool darkTitleBars = false;
 
 	// declared first => destroyed last (contexts reference it)
 	ImFontAtlas* mainAtlas = nullptr;

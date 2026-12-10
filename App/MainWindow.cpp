@@ -8,6 +8,7 @@
 #include "Dialog/UpdateDialog.h"
 #include "Dialog/ArchiveEntryDialog.h"
 #include "Dialog/LoadReportDialog.h"
+#include "Dialog/WhatsNewDialog.h"
 #include "Utils.h"
 #include <filesystem>
 #include "IO/ArchiveLoader.h"
@@ -32,10 +33,21 @@
 
 #include "icon32.hpp"
 
+#include "Debug/Logger.h"
+
+namespace
+{
+	// REFACTOR: one caller per translation unit, matching the WindowSystem/Localization convention.
+	static inline Logger::LogCaller logger = Logger::GetCaller("MainWindow");
+}
+
 MainWindow::MainWindow(const char* title)
 {
 	this->title = std::string(title);
+	// REFACTOR: one Debug line per construction step so a hung/failed startup can be localised.
+	logger.Debug("MainWindow init: update checker");
 	updateChecker = std::make_unique<UpdateChecker>();
+	logger.Debug("MainWindow init: MIDIApp");
 	midiApp = std::make_unique<MIDIApp>(this);
 
 	// glfw + GL + glad + ImGui context + backends all happen inside OpenWindow
@@ -46,10 +58,12 @@ MainWindow::MainWindow(const char* title)
 	state.height = cfg->render.GetHeight();
 	state.rootPanel = false; // the renderer owns the main framebuffer
 
+	logger.Debug("MainWindow init: opening the main window (GLFW + GL + glad + ImGui)");
 	mainWindow = windowSystem.OpenWindow(std::move(state));
 	if (!mainWindow)
 	{
-		std::cerr << "Failed to create main window" << std::endl;
+		// REFACTOR: was an stderr print; routed through the logger like every other startup failure.
+		logger.Error("Failed to create the main window - startup aborted");
 		return;
 	}
 	mainWindow->SetOnResize([this](int w, int h) { midiApp->OnResize(w, h); });
@@ -61,16 +75,22 @@ MainWindow::MainWindow(const char* title)
 		});
 
 	// these need a current ImGui context, which now exists
+	logger.Debug("MainWindow init: themes");
 	CometDefaultThemes::InitializeDefaultThemes();
 	InitializeTheme();
+	logger.Debug("MainWindow init: font atlas");
 	midiApp->BuildFontAtlas(); // builds into the shared atlas (main context is current)
 
+	logger.Debug("MainWindow init: dialogs");
 	InitializeDialogs();
+	logger.Debug("MainWindow init: menu bar");
 	BuildMenuBar();
+	logger.Debug("MainWindow init: app resources");
 	InitializeAppResources();
 
 #ifdef COMET_DEBUG
-	std::cout << "GL version: " << glGetString(GL_VERSION) << std::endl;
+	// REFACTOR: replaces a raw stdout print; Debug verbosity is now controlled by Logger::Threshold().
+	logger.Debug("GL version: {}", reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 #endif
 
 	PostInit();
@@ -96,11 +116,12 @@ void MainWindow::InitializeDialogs()
 	updateDialog = std::make_unique<UpdateDialog>(updateChecker.get(), midiApp->GetLocalization());
 	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this, midiApp->GetLocalization());
 	loadReportDialog = std::make_unique<LoadReportDialog>(midiApp.get());
+	whatsNewDialog = std::make_unique<WhatsNewDialog>(midiApp->GetLocalization());
 
 	for (Dialog* d : std::initializer_list<Dialog*>{
 		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
 		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get(),
-		loadReportDialog.get() })
+		loadReportDialog.get(), whatsNewDialog.get() })
 	{
 		d->Attach(&windowSystem, mainWindow);
 	}
@@ -140,7 +161,7 @@ void MainWindow::LoadMIDIFile(const std::string& path, const std::string& archiv
 		return;
 	}
 
-	if (!ArchiveLoader::IsArchive(path))
+	if (!ArchiveLoader::IsArchive(Utils::PathFromUtf8(path)))
 	{
 		StartLoad(path, std::string());
 		return;
@@ -159,7 +180,7 @@ void MainWindow::StartLoad(const std::string& path, const std::string& entry)
 	lastLoadEntry = entry;
 
 	std::error_code ec;
-	const auto writeTime = std::filesystem::last_write_time(std::filesystem::u8path(path), ec);
+	const auto writeTime = std::filesystem::last_write_time(Utils::PathFromUtf8(path), ec);
 	hasLastLoadWriteTime = !ec;
 	lastLoadWriteTime = writeTime;
 
@@ -177,11 +198,12 @@ void MainWindow::StartEntryScan(const std::string& path)
 	// Listing a big archive can take seconds, and it used to freeze the window while it ran.
 	// The worker fills the list while the UI keeps drawing, and PollEntryScan continues.
 	std::thread([scan, path]() {
-		scan->entries = ArchiveLoader::ListMidiEntries(path, &scan->error);
+		scan->entries = ArchiveLoader::ListMidiEntries(Utils::PathFromUtf8(path), &scan->error);
 		scan->done.store(true);
 	}).detach();
 
-	SetTitleInfo("Scanning " + std::filesystem::path(path).filename().string() + "...");
+	const auto scanNameU8 = Utils::PathFromUtf8(path).filename().u8string();
+	SetTitleInfo("Scanning " + std::string(scanNameU8.begin(), scanNameU8.end()) + "...");
 }
 
 void MainWindow::PollEntryScan()
@@ -244,7 +266,7 @@ void MainWindow::CheckForFileChanges()
 	nextLoadFileCheck = now + 0.5;
 
 	std::error_code ec;
-	const auto writeTime = std::filesystem::last_write_time(std::filesystem::u8path(lastLoadPath), ec);
+	const auto writeTime = std::filesystem::last_write_time(Utils::PathFromUtf8(lastLoadPath), ec);
 	if (ec)
 	{
 		hasLastLoadWriteTime = false;
@@ -266,8 +288,8 @@ void MainWindow::PrepareBatchRender()
 	if (options.renderFPS > 0) batchRenderSettings.fps = options.renderFPS;
 
 	const bool singleFile = options.renderInputs.size() == 1 &&
-		std::filesystem::path(options.renderOutput).has_extension();
-	const std::filesystem::path output(options.renderOutput);
+		Utils::PathFromUtf8(options.renderOutput).has_extension();
+	const std::filesystem::path output = Utils::PathFromUtf8(options.renderOutput);
 
 	if (!singleFile)
 	{
@@ -275,7 +297,7 @@ void MainWindow::PrepareBatchRender()
 		std::filesystem::create_directories(output, ec);
 		if (ec)
 		{
-			std::cerr << "Could not create the output folder " << output.string() << " ("
+			std::cerr << "Could not create the output folder " << options.renderOutput << " ("
 				<< ec.message() << ")." << std::endl;
 			mainWindow->Close();
 			return;
@@ -286,9 +308,15 @@ void MainWindow::PrepareBatchRender()
 	{
 		RenderJob job;
 		job.input = input;
-		job.output = singleFile
-			? output.string()
-			: (output / (std::filesystem::path(input).stem().string() + ".mp4")).string();
+		if (singleFile)
+			job.output = options.renderOutput;
+		else
+		{
+			const auto stemU8 = Utils::PathFromUtf8(input).stem().u8string();
+			const std::string stem(stemU8.begin(), stemU8.end());
+			const auto outputU8 = (output / Utils::PathFromUtf8(stem + ".mp4")).u8string();
+			job.output = std::string(outputU8.begin(), outputU8.end());
+		}
 		batchJobs.push_back(std::move(job));
 	}
 
@@ -342,7 +370,10 @@ void MainWindow::UpdateBatchRender()
 		if (!midiApp->hasSequence)
 		{
 			std::cerr << "Skipping " << batchJobs[batchJobIndex].input
-				<< ": it could not be loaded." << std::endl;
+				<< ": it could not be loaded.";
+			const std::string loadError = midiApp->TakeLoadError();
+			if (!loadError.empty()) std::cerr << ' ' << loadError;
+			std::cerr << std::endl;
 			batchWaitingForLoad = false;
 			batchJobIndex++;
 			StartNextBatchJob();
@@ -354,7 +385,8 @@ void MainWindow::UpdateBatchRender()
 		RenderSettings settings = batchRenderSettings;
 		settings.outputPath = batchJobs[batchJobIndex].output;
 
-		const std::string extension = std::filesystem::path(settings.outputPath).extension().string();
+		const auto extensionU8 = settings.outputPath.extension().u8string();
+		const std::string extension(extensionU8.begin(), extensionU8.end());
 		if (Utils::EqualsIgnoreCase(extension, ".mov"))
 			settings.outputFormat = RenderOutputFormat::MOV;
 		else if (Utils::EqualsIgnoreCase(extension, ".avi"))
@@ -420,6 +452,9 @@ void MainWindow::BuildMenuBar()
 		this->settingsDialog->Open();
 		}));
 	SubMenu& helpMenu = menuBuilder.CreateMenu(TRANSLATE("menu.help"));
+	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.whatsnew"), [this]() {
+		if (this->whatsNewDialog) this->whatsNewDialog->Open();
+		}));
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.kofi"), [this]() {
 		Utils::OpenURL("https://ko-fi.com/ponluxime");
 		}));
@@ -434,13 +469,23 @@ void MainWindow::BuildMenuBar()
 void MainWindow::InitializeAppResources()
 {
 #ifdef COMET_DEBUG
-	std::cout << "Loading app resources" << std::endl;
+	// REFACTOR: Debug-level logging replaces the raw stdout behind COMET_DEBUG; verbosity is now
+	// controlled at runtime by Logger::Threshold() instead of a compile flag.
+	logger.Debug("Loading app resources");
 #endif
 	LoadWindowIcon();
 	InitPrimitiveShaders();
 	midiApp->LoadResources();
+
+	// The theme is loaded with the app resources, so apply its title-bar style to the
+	// main window and every dialog that has already been created.
+	if (ThemesList* themes = midiApp->GetThemeList())
+	{
+		if (AppTheme* theme = themes->GetCurrentTheme())
+			windowSystem.SetDarkTitleBars(theme->darkTitleBar);
+	}
 #ifdef COMET_DEBUG
-	std::cout << "App resources loaded" << std::endl;
+	logger.Debug("App resources loaded");
 #endif
 }
 
@@ -456,6 +501,12 @@ void MainWindow::LoadWindowIcon()
 	{
 		windowSystem.SetDefaultIcon(w, h, pixels); // applies to the main window and every dialog window
 		stbi_image_free(pixels);
+	}
+	else
+	{
+		// REFACTOR: a corrupt/empty embedded PNG used to be ignored silently. Non-fatal: Warn only.
+		logger.Warn("Failed to decode the embedded window icon ({} bytes) - continuing without an icon",
+			icon32_png_size);
 	}
 }
 
@@ -496,6 +547,14 @@ void MainWindow::Run()
 		PollEntryScan();
 		CheckForFileChanges();
 		UpdateBatchRender();
+		if (!isBatchRunning)
+		{
+			// A load that failed is reported after the loader stopped, instead of letting its
+			// exception escape the loading thread and close the whole app.
+			const std::string loadError = midiApp->TakeLoadError();
+			if (!loadError.empty() && messageDialog)
+				messageDialog->Open("dialog.load_error.title", loadError);
+		}
 		if (midiApp->WasLocalizationDirty())
 		{
 			BuildMenuBar();

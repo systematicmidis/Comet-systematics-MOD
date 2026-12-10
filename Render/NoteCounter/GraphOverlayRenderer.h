@@ -61,19 +61,18 @@ private:
 	// is dropped so old points can't disagree with the counter's current numbers.
 	std::string sampleSignature;
 
-	// Per-plot zoom state. The plotted ceiling moves toward the next round value in log10 space, so a
-	// change from 2 to 20 and one from 2e9 to 2e10 look the same. Zooming out (the axis grows to fit
-	// a new peak) rides a timed glide whose configurable min-max span scales with how tall the graph
-	// gets. Zooming in (a peak leaves the window and the axis shrinks back) uses a damped spring that
-	// eases in gently then accelerates, with a speed cap so a huge multiplier can't whoosh. Log space
-	// keeps it perceptually even across the enormous ranges the multiplier can produce, and doing it
-	// in time (not per frame) makes the motion identical at 60 Hz and 120 Hz.
-	struct AxisZoom
+	// Per-plot y-axis state. The axis only ever sits on a round ceiling split into equal, round
+	// steps, so its labels stay put between scale changes instead of drifting every frame. A new
+	// peak grows the axis at once; when a peak scrolls off the left edge the old scale is held for
+	// a moment (the configurable zoom-out span) before stepping down, so it doesn't flicker.
+	struct AxisScale
 	{
-		double value = 1.0;     // current plotted ceiling
-		double velocity = 0.0;  // log10 units per second
+		double ceiling = 1.0;
+		double step = 1.0;
+		int intervals = 1;
+		double holdSeconds = 0.0;
 		bool initialised = false;
 	};
 
-	AxisZoom axisZoom[2];
+	AxisScale axisScale[2];
 };

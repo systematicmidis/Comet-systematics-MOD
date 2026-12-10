@@ -172,6 +172,7 @@ add_executable(Comet
     # --- App ----------------------------------------------------------------
     App/MainWindow.cpp
     App/MIDIApp.cpp
+    App/DarkTitleBar.cpp
     App/Fonts.cpp
     App/FontList.cpp
     App/Models.cpp
@@ -187,6 +188,7 @@ add_executable(Comet
     App/Dialog/SettingsDialog.cpp
     App/Dialog/SettingsDialogModTab.cpp
     App/Dialog/UpdateDialog.cpp
+    App/Dialog/WhatsNewDialog.cpp
     App/UI/Dialog.h
     App/UI/NavigationBar.cpp
     App/UI/Themes/Themes.cpp

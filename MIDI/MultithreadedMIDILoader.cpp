@@ -20,8 +20,14 @@
 #include "Utils.h"
 #include "Concurrency/Utils.h"
 
+#include "Debug/Logger.h"
+
 namespace
 {
+	// REFACTOR: phase-level progress only. Per-track printing stays untouched (it slows loading down),
+	// so this caller is used for load start, phase transitions and completion, nothing inside the loops.
+	static inline Logger::LogCaller logger = Logger::GetCaller("MIDILoader");
+
 	template <typename F>
 	void WithBars(Progress* progress, std::vector<std::function<double()>> funcs, F&& func)
 	{
@@ -90,6 +96,11 @@ namespace
 			hash = (hash ^ data[at]) * 1099511628211ull;
 		return hash;
 	}
+
+	// Three uint32 arrays per note are the dominant allocation, so this is how many notes a machine
+	// with `bytes` of memory to spare can hold.
+	constexpr uint64_t NOTE_BYTES = 3 * sizeof(uint32_t);
+	uint64_t NoteCapacity(uint64_t bytes) { return bytes / NOTE_BYTES; }
 }
 
 MultithreadedMIDILoader::MultithreadedMIDILoader(const char* file) : AbstractMIDILoader(file)
@@ -110,6 +121,24 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 	tracksProcessed = 0;
 	archiveDone = 0;
 	archiveTotal = 0;
+	decodeMs = 0;
+	details = LoadDetails{};
+
+	// REFACTOR: single start line per load (no per-track output), used to time the whole operation.
+	const auto loadStart = std::chrono::steady_clock::now();
+	logger.Info("Loading MIDI: {}", file.empty() ? std::string("<stream>") : file);
+
+	// Every successful path returns through this, so one completion line covers mapped files,
+	// extracted archives and streamed archives alike.
+	auto finish = [&](std::unique_ptr<MIDISequence> result) -> std::unique_ptr<MIDISequence>
+	{
+		if (result)
+			logger.Info("Finished loading {} in {:.1f} ms ({} notes, {} tracks)",
+				file.empty() ? std::string("<stream>") : file,
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - loadStart).count(),
+				result->notes, result->trackCount);
+		return result;
+	};
 
 	if (!file.empty())
 	{
@@ -117,6 +146,20 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 
 		if (ArchiveLoader::IsArchive(path))
 		{
+			// A cheap census from the archive header: the MIDI entry's uncompressed size is known
+			// before anything is decoded, so a file that cannot fit is refused now instead of after
+			// minutes of decompression.
+			uint64_t entryBytes = 0;
+			{
+				std::string censusError;
+				for (const ArchiveLoader::EntryInfo& entry : ArchiveLoader::ListMidiEntries(path, &censusError))
+					entryBytes = std::max(entryBytes, entry.size);
+			}
+			details.entryBytes = entryBytes;
+
+			if (entryBytes > 0)
+				SetName(("Decompressing " + Utils::FormatFilesize(entryBytes, 1) + "...").c_str());
+
 			// A layered file can repeat the same compressed cycle tens of thousands of times.
 			// Prove the whole repeated region byte-for-byte, then decode one cycle and multiply
 			// its notes. Any failed check falls through to the complete walk below.
@@ -140,12 +183,15 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 
 						std::vector<uint8_t> cycleBytes;
 						uint8_t buffer[64 * 1024];
+						const auto decodeStart = std::chrono::steady_clock::now();
 						for (;;)
 						{
 							const size_t got = provenStream->Read(buffer, sizeof(buffer));
 							if (got == 0) break;
 							cycleBytes.insert(cycleBytes.end(), buffer, buffer + got);
 						}
+						decodeMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+							std::chrono::steady_clock::now() - decodeStart).count();
 						archiveTotal.store(provenStream->CompressedTotal(), std::memory_order_relaxed);
 						archiveDone.store(provenStream->CompressedRead(), std::memory_order_relaxed);
 
@@ -158,7 +204,7 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 
 							proven->trackCount = repeat.declaredTracks;
 							std::cout << "  Proven notes: " << proven->notes << std::endl;
-							return proven;
+							return finish(std::move(proven));
 						}
 					}
 				}
@@ -173,8 +219,13 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 			{
 				std::string streamError;
 				auto stream = ArchiveLoader::OpenStream(path, streamError, preferredArchiveEntry);
-				if (stream) return LoadStreamed(std::move(stream), timeBasedLoading);
+				if (stream) return finish(LoadStreamed(std::move(stream), timeBasedLoading));
 			}
+
+			// Not streamable, so the whole entry has to be decompressed into memory at once.
+			if (entryBytes > ArchiveLoader::MemoryBudget())
+				throw std::runtime_error("This archive holds a " + Utils::FormatFilesize(entryBytes, 1)
+					+ " MIDI and cannot be decompressed in memory on this machine.");
 
 			SetName("Decompressing archive...");
 			AddBar([this]()
@@ -183,8 +234,11 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 					return total > 0 ? (double)archiveDone.load(std::memory_order_relaxed) / (double)total : 0.0;
 				});
 
+			const auto decodeStart = std::chrono::steady_clock::now();
 			ArchiveLoader::Result extracted = ArchiveLoader::Extract(path, &hasStopped, &archiveDone,
 				&archiveTotal, preferredArchiveEntry);
+			decodeMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::steady_clock::now() - decodeStart).count();
 			ClearBars();
 
 			if (!running) return nullptr;
@@ -194,7 +248,7 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 				<< " bytes)" << std::endl;
 			ownedBytes = std::move(extracted.data);
 			archiveDone.store(archiveTotal.load(std::memory_order_relaxed), std::memory_order_relaxed);
-			return LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading);
+			return finish(LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading));
 		}
 
 		std::string mapError;
@@ -202,7 +256,7 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 		if (mappedFile->Open(path, mapError))
 		{
 			mappedFile->Prefetch();
-			return LoadFromBytes(mappedFile->Data(), mappedFile->Size(), timeBasedLoading);
+			return finish(LoadFromBytes(mappedFile->Data(), mappedFile->Size(), timeBasedLoading));
 		}
 
 		// Mapping can fail for unusual filesystems; read it once instead of giving up.
@@ -221,7 +275,7 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 		stream.read(reinterpret_cast<char*>(ownedBytes.data()), fileSize);
 		if (!stream) throw std::runtime_error("Failed to read file");
 
-		return LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading);
+		return finish(LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading));
 	}
 
 	std::cout << "Loading stream" << std::endl;
@@ -232,13 +286,15 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 	ownedBytes.assign(std::istreambuf_iterator<char>(*stream), std::istreambuf_iterator<char>());
 	if (ownedBytes.empty()) throw std::runtime_error("The stream is empty.");
 
-	return LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading);
+	return finish(LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading));
 }
 
 std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadFromBytes(const uint8_t* data, size_t dataSize,
 	bool timeBasedLoading)
 {
 SetName("Loading MIDI File...");
+	// REFACTOR: phase milestone (Debug, not Info) so it only shows in verbose/debug builds.
+	logger.Debug("MIDI phase: parsing header ({} bytes)", dataSize);
 
 #pragma region Header Parse
 	if (dataSize < 14 || ToInt(const_cast<uint8_t*>(data)) != 0x4D546864)
@@ -251,6 +307,7 @@ SetName("Loading MIDI File...");
 	const uint16_t tracks = ToShort(hdrP); hdrP += 2;
 	const uint16_t resolution = ToShort(hdrP);
 	(void)format;
+	logger.Debug("MIDI phase: header parsed ({} tracks, resolution {})", tracks, resolution);
 #pragma endregion
 
 #pragma region Sequential Track Ingestion
@@ -279,7 +336,7 @@ SetName("Loading MIDI File...");
 			const size_t start = offset + 8;
 			if (start + trackLength > dataSize)
 			{
-				std::cout << "  Track " << (i + 1) << " is shorter than its header says; reading to the end." << std::endl;
+				logger.Warn("  Track {} is shorter than its header says; reading to the end.", i + 1);
 				trackLength = dataSize - start;
 			}
 
@@ -302,6 +359,8 @@ SetName("Loading MIDI File...");
 	const size_t trackCount = rawChunks.size();
 	std::vector<ParsedTrack> parsedTrackResults(trackCount);
 	std::atomic<size_t> processedTracks{ 0 };
+
+	logger.Debug("MIDI phase: parsing {} track(s)", trackCount);
 
 	// Layered DeDupe. Files that repeat a layer store the same track chunk twice; decoding it
 	// again is pure waste. Each distinct chunk is parsed once and copied for its repeats, so the
@@ -410,6 +469,7 @@ SetName("Loading MIDI File...");
 			{
 				if (worker.joinable()) worker.join();
 			}
+			ClearBars();
 			throw;
 		}
 
@@ -423,16 +483,26 @@ SetName("Loading MIDI File...");
 
 	if (!running) return nullptr;
 
-	// Origins always sit before their repeats, so one ascending pass fills every copy.
+	// A repeat shares its origin's parsed notes, so it is counted instead of copied. Assemble
+	// decides whether the repeats can be materialised or only counted.
+	std::vector<uint32_t> repeatsOf(trackCount, 0);
+	for (size_t i = 0; i < trackCount; i++)
+		repeatsOf[parsedOrigin[i]]++;
+
+	std::vector<ParsedTrack> uniqueTracks;
+	uniqueTracks.reserve(trackCount);
 	for (size_t i = 0; i < trackCount; i++)
 	{
-		if (parsedOrigin[i] != i)
-			parsedTrackResults[i] = parsedTrackResults[parsedOrigin[i]];
+		if (parsedOrigin[i] != i) continue;
+
+		ParsedTrack track = std::move(parsedTrackResults[i]);
+		track.multiplicity = repeatsOf[i];
+		uniqueTracks.push_back(std::move(track));
 	}
 #pragma endregion
 
 
-	return Assemble(parsedTrackResults, tracks, resolution, timeBasedLoading);
+	return Assemble(uniqueTracks, tracks, resolution, timeBasedLoading);
 }
 
 std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<ParsedTrack>& parsedTrackResults,
@@ -443,6 +513,49 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 	seq = std::make_unique<MIDISequence>("TODO");
 	seq->trackCount = declaredTracks;
 	seq->resolution = resolution;
+
+	// A layered file repeats one track chunk tens of thousands of times, and every repeat holds
+	// exactly the same notes. Repeats are counted, and expanded into the merge only when the
+	// expanded set and its merged copy both fit; otherwise one copy is merged and the note count
+	// still reports the whole song (the counter scales to it), which is what the proven-cycle path
+	// does for archives.
+	uint64_t uniqueNotes = 0;
+	uint64_t expandedNotes = 0;
+	uint64_t trackInstances = 0;
+	for (const ParsedTrack& track : parsedTrackResults)
+	{
+		uniqueNotes += track.notes.Size();
+		expandedNotes += (uint64_t)track.notes.Size() * track.multiplicity;
+		trackInstances += track.multiplicity;
+	}
+	seq->notes = (long long)expandedNotes;
+
+	// The merge holds the track copies and the merged note arrays at the same time.
+	const bool expandRepeats = expandedNotes <= NoteCapacity(ArchiveLoader::MemoryBudget()) / 2;
+
+	// Tracks that differ only in their name are still the same music. The chunk hash above only
+	// folds byte-identical tracks, so this catches the rest - and it runs only when the notes
+	// cannot all be materialised anyway, so an ordinary file never merges two real tracks.
+	if (!expandRepeats && parsedTrackResults.size() > 1)
+		uniqueNotes = MergeNoteIdenticalTracks(parsedTrackResults);
+
+	const size_t materializedNotes = (size_t)(expandRepeats ? expandedNotes : uniqueNotes);
+	seq->storedNotes = materializedNotes;
+
+	size_t keptTracks = 0;
+	for (const ParsedTrack& track : parsedTrackResults)
+		if (!track.notes.Empty()) keptTracks++;
+
+	details.totalNotes = expandedNotes;
+	details.uniqueNotes = uniqueNotes;
+	details.storedNotes = materializedNotes;
+	details.repeatedTracks = (uint32_t)(trackInstances > keptTracks ? trackInstances - keptTracks : 0);
+	details.mergeBytes = (uint64_t)materializedNotes * NOTE_BYTES;
+	details.decodeMs = decodeMs;
+
+	if (!expandRepeats && expandedNotes != uniqueNotes)
+		std::cout << "  Layered DeDupe: " << expandedNotes
+			<< " notes do not fit in memory, so each repeated track is merged once." << std::endl;
 
 	std::vector<int> illegalTracks{};
 	
@@ -465,14 +578,19 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 
 		if (!trackRes.notes.Empty())
 		{
-			seq->notes += trackRes.notes.Size();
+			const uint32_t copies = expandRepeats ? trackRes.multiplicity : 1;
 
 			const uint32_t trackMask = NOTE_TRACK_MASK << NOTE_TRACK_BIT_IDX;
 			for (uint32_t& packed : trackRes.notes.packed)
 				packed = (packed & ~trackMask)
 				| ((noteTrackIdx & NOTE_TRACK_MASK) << NOTE_TRACK_BIT_IDX);
 
+			// Copies are materialised, so each one already counts as its own track here.
+			seq->noteTrackMultiplicity.push_back(expandRepeats ? 1u : trackRes.multiplicity);
 			noteTrackIdx++;
+
+			if (copies > 1)
+				notesToMerge.insert(notesToMerge.end(), copies - 1, trackRes.notes);
 			notesToMerge.push_back(std::move(trackRes.notes));
 		}
 
@@ -527,7 +645,7 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 		timeSignatures.insert(timeSignatures.begin(), TimeSignatureEvent(0, 4, 4));
 	}
 
-	std::cout << "  Parsing finished! Merging events..." << std::endl;
+	logger.Info("  Parsing finished! Merging events...");
 
 	std::vector<MIDIMessageEvent> mergedEvents;
 
@@ -556,8 +674,11 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 			[&]()
 			{
 				SetName("Merging notes...");
-				total = seq->notes;
+				total = materializedNotes;
+				const auto mergeStart = std::chrono::steady_clock::now();
 				seq->mergedNotes = SequenceFuncs::WindowedMergeAndDistribute(std::move(notesToMerge), &notesProcessed);
+				details.mergeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+					std::chrono::steady_clock::now() - mergeStart).count();
 				notesToMerge.clear();
 
 				total = 0;
@@ -600,8 +721,9 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 	SetName("Indexing note blocks...");
 
 	size_t blockProgress = 0;
+	const auto indexStart = std::chrono::steady_clock::now();
 	WithBars(this,
-		{ [this, &blockProgress]() { return (double)blockProgress / (double)seq->notes; } },
+		{ [&]() { return materializedNotes > 0 ? (double)blockProgress / (double)materializedNotes : 0.0; } },
 		[&]()
 		{
 			std::array<std::vector<NoteBlock>, MIDI_KEYS> noteBlockArray{};
@@ -646,6 +768,9 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 			}
 			seq->noteBlocks = std::move(noteBlockArray);
 		});
+
+	details.indexMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now() - indexStart).count();
 
 	if (!running) return nullptr;
 
@@ -692,6 +817,7 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadStreamed(std::unique_
 
 	auto readExact = [&](uint8_t* out, size_t size)
 		{
+			const auto readStart = std::chrono::steady_clock::now();
 			size_t got = 0;
 			while (got < size)
 			{
@@ -699,6 +825,8 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadStreamed(std::unique_
 				if (n == 0) break;
 				got += n;
 			}
+			decodeMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::steady_clock::now() - readStart).count();
 			archiveDone.store(stream->CompressedRead(), std::memory_order_relaxed);
 			return got;
 		};
@@ -714,20 +842,20 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadStreamed(std::unique_
 	const uint16_t declaredTracks = ToShort(headerCur); headerCur += 2;
 	const uint16_t resolution = ToShort(headerCur);
 	(void)format;
+	logger.Debug("MIDI phase: header parsed ({} tracks, resolution {})", declaredTracks, resolution);
+	logger.Debug("MIDI phase: parsing {} track(s)", declaredTracks);
 
-	// Streaming removes the archive byte ceiling, but the note store still has to fit. Three
-	// uint32 arrays per note are the dominant allocation, so refuse a file that cannot hold its
-	// notes instead of growing until the process runs out of memory.
-	constexpr uint64_t NOTE_BYTES = 3 * sizeof(uint32_t);
+	// Streaming removes the archive byte ceiling, but the note store still has to fit: refuse a file
+	// that cannot hold its notes instead of growing until the process runs out of memory.
 	const uint64_t memoryBudget = ArchiveLoader::MemoryBudget();
-	const uint64_t noteBudget = memoryBudget / NOTE_BYTES;
+	const uint64_t noteBudget = NoteCapacity(memoryBudget);
 
 	struct SeenTrack
 	{
 		uint64_t hash = 0;
 		size_t length = 0;
 		size_t parsedIndex = 0;
-		uint64_t multiplicity = 1;
+		uint32_t multiplicity = 1;
 	};
 
 	std::vector<SeenTrack> seen;
@@ -954,21 +1082,91 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadStreamed(std::unique_
 		std::cout << "  Layered DeDupe: " << repeatedTracks
 			<< " repeated track(s) will not be decoded again" << std::endl;
 
-	// Repeats still load as notes (the song is unchanged); only their decode is deduplicated.
+	// A repeat shares its origin's parsed notes; Assemble counts it and expands it only when the
+	// whole set fits.
 	std::vector<ParsedTrack> parsedTrackResults;
 	parsedTrackResults.reserve(seen.size());
 	for (const SeenTrack& entry : seen)
 	{
-		for (uint64_t copy = 0; copy < entry.multiplicity; copy++)
-		{
-			if (entry.multiplicity == 1 && copy == 0)
-				parsedTrackResults.push_back(std::move(parsed[entry.parsedIndex]));
-			else
-				parsedTrackResults.push_back(parsed[entry.parsedIndex]);
-		}
+		ParsedTrack track = std::move(parsed[entry.parsedIndex]);
+		track.multiplicity = entry.multiplicity;
+		parsedTrackResults.push_back(std::move(track));
 	}
 
 	return Assemble(parsedTrackResults, declaredTracks, resolution, timeBasedLoading);
+}
+
+uint64_t MultithreadedMIDILoader::MergeNoteIdenticalTracks(std::vector<ParsedTrack>& tracks)
+{
+	// Everything that decides how a note sounds: the packed word without the track index.
+	constexpr uint32_t NOTE_DATA_MASK = (1u << NOTE_TRACK_BIT_IDX) - 1;
+
+	// Only note-only tracks are merged. One that carries its own controller, tempo or
+	// time-signature events is not the same music as another just because the notes match.
+	auto isPureNoteTrack = [](const ParsedTrack& track)
+		{
+			return track.messages.empty() && track.tempos.empty() && track.timeSignatures.empty();
+		};
+
+	std::unordered_map<uint64_t, std::vector<size_t>> byHash;
+	byHash.reserve(tracks.size());
+
+	uint64_t keptNotes = 0;
+
+	for (size_t i = 0; i < tracks.size(); ++i)
+	{
+		ParsedTrack& track = tracks[i];
+
+		if (track.notes.Empty())
+			continue;
+
+		if (!isPureNoteTrack(track))
+		{
+			keptNotes += track.notes.Size();
+			continue;
+		}
+
+		const NoteSequence& notes = track.notes;
+
+		uint64_t hash = 1469598103934665603ull ^ (uint64_t)notes.Size();
+		for (size_t n = 0; n < notes.Size(); ++n)
+		{
+			hash = (hash ^ notes.tick[n]) * 1099511628211ull;
+			hash = (hash ^ notes.gate[n]) * 1099511628211ull;
+			hash = (hash ^ (notes.packed[n] & NOTE_DATA_MASK)) * 1099511628211ull;
+		}
+
+		bool merged = false;
+		std::vector<size_t>& bucket = byHash[hash];
+		for (size_t candidate : bucket)
+		{
+			ParsedTrack& earlier = tracks[candidate];
+			if (earlier.notes.Size() != notes.Size()) continue;
+
+			bool same = true;
+			for (size_t n = 0; n < notes.Size() && same; ++n)
+			{
+				same = earlier.notes.tick[n] == notes.tick[n]
+					&& earlier.notes.gate[n] == notes.gate[n]
+					&& (earlier.notes.packed[n] & NOTE_DATA_MASK) == (notes.packed[n] & NOTE_DATA_MASK);
+			}
+
+			if (!same) continue;
+
+			earlier.multiplicity += track.multiplicity;
+			track.notes.Clear();
+			merged = true;
+			break;
+		}
+
+		if (merged)
+			continue;
+
+		bucket.push_back(i);
+		keptNotes += notes.Size();
+	}
+
+	return keptNotes;
 }
 
 AbstractMIDILoader::ParsedTrack MultithreadedMIDILoader::ParseTrackData(RawTrackChunk& chunk)

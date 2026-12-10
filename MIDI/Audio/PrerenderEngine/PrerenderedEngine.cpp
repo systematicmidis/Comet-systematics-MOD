@@ -13,7 +13,16 @@
 #include "resource.h"
 #include <windows.h>
 #include <sstream>
+#include <system_error>
 #include "App/Dialog/DialogMacros.h"
+
+#include "Debug/Logger.h"
+
+namespace
+{
+    // REFACTOR: one caller per translation unit; Debug/Logger.h stays out of pch.h by design.
+    static inline Logger::LogCaller logger = Logger::GetCaller("PrerenderedEngine");
+}
 
 // helper to convert char* to wchar_t* for BASSMIDI Soundfont loading
 static std::wstring ConvertToWideString(const std::string& str)
@@ -49,8 +58,11 @@ void PrerenderedEngine::Initialize()
     BASS_SetConfig(BASS_CONFIG_UPDATEPERIOD, 10);
     BASS_SetConfig(BASS_CONFIG_BUFFER, 50);
 
+    logger.Info("Initializing the prerendered (BASS) engine");
+
     if (!BASS_Init(-1, SAMPLE_RATE, 0, 0, NULL)) {
-        std::cout << "BASS_Init failed with error code: " << BASS_ErrorGetCode() << std::endl;
+        // REFACTOR: stdout-only before; routed through the logger since the engine continues audioless.
+        logger.Error("BASS_Init failed (code {})", BASS_ErrorGetCode());
     }
 
     EnsureDefaultSoundfont();
@@ -60,18 +72,28 @@ void PrerenderedEngine::Initialize()
     playbackStream = BASS_StreamCreate(SAMPLE_RATE, 2, BASS_SAMPLE_FLOAT, PlaybackStreamProc, this);
     if (playbackStream == 0)
     {
-        int err = BASS_ErrorGetCode();
-        std::cout << "Playback Stream Creation Failed! Error code: " << err << std::endl;
+        logger.Error("Playback stream creation failed (code {})", BASS_ErrorGetCode());
     }
     else
     {
         if (!BASS_ChannelPlay(playbackStream, FALSE))
         {
-            std::cout << "Failed to start persistent playback stream. Err code: " << BASS_ErrorGetCode() << std::endl;
+            logger.Error("Failed to start the persistent playback stream (code {})", BASS_ErrorGetCode());
         }
     }
 
-    timerCheckThread = std::thread(&PrerenderedEngine::TimerLoop, this);
+    // REFACTOR: thread construction failures used to be unobservable.
+    try
+    {
+        timerCheckThread = std::thread(&PrerenderedEngine::TimerLoop, this);
+    }
+    catch (const std::system_error& error)
+    {
+        logger.Error("Failed to spawn the prerendered timer thread: {}", error.what());
+        throw;
+    }
+
+    logger.Info("Prerendered engine initialized");
 }
 
 void PrerenderedEngine::Destroy()
@@ -142,7 +164,19 @@ void PrerenderedEngine::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> time
 
     stopFlag = false;
     eventsReady = !needGenerate;
-    if (needGenerate) generatorThread = std::thread(&PrerenderedEngine::EventGeneratorLoop, this, seq, newID);
+    if (needGenerate)
+    {
+        // REFACTOR: thread construction failures used to be unobservable.
+        try
+        {
+            generatorThread = std::thread(&PrerenderedEngine::EventGeneratorLoop, this, seq, newID);
+        }
+        catch (const std::system_error& error)
+        {
+            logger.Error("Failed to spawn the prerendered event generator thread: {}", error.what());
+            throw;
+        }
+    }
 
     StartPrerender(true, startTime);
     firstLoad = false;
@@ -200,8 +234,17 @@ void PrerenderedEngine::BassWriteWrapped(int start, int count)
 
 void PrerenderedEngine::EventGeneratorLoop(MIDISequence* src, uint64_t id)
 {
+    try
+    {
+    // src->notes can be the multiplied note count of a layered archive (it is what the
+    // counter shows), not the notes that exist in mergedNotes. Sizing the reserve from the
+    // real arrays is what keeps a huge song from asking the allocator for petabytes.
+    size_t actualNotes = 0;
+    for (const NoteSequence& notes : src->mergedNotes)
+        actualNotes += notes.Size();
+
     std::vector<PrecalculatedEvent> localEvents;
-    localEvents.reserve(src->notes * 2 + src->mergedEvents.size());
+    localEvents.reserve(actualNotes * 2 + src->mergedEvents.size());
 
     for (const auto& ev : src->mergedEvents)
     {
@@ -251,6 +294,20 @@ void PrerenderedEngine::EventGeneratorLoop(MIDISequence* src, uint64_t id)
     }
 
     eventsReady = true;
+    }
+    catch (const std::exception& e)
+    {
+        std::cout << "Prerendered audio could not prepare this song: " << e.what() << std::endl;
+
+        {
+            std::lock_guard<std::mutex> lock(eventMutex);
+            prerenderedEvents.clear();
+            eventsValid = false;
+        }
+
+        // The render thread waits for eventsReady; it must not wait forever after a failure.
+        eventsReady = true;
+    }
 }
 
 void PrerenderedEngine::RenderLoop(double initialStartTime)
@@ -515,7 +572,16 @@ void PrerenderedEngine::StartPrerender(bool force, double time)
             std::lock_guard<std::mutex> lock(timerMutex);
             startTime = time;
         }
-        renderThread = std::thread(&PrerenderedEngine::RenderLoop, this, startTime);
+        // REFACTOR: thread construction failures used to be unobservable.
+        try
+        {
+            renderThread = std::thread(&PrerenderedEngine::RenderLoop, this, startTime);
+        }
+        catch (const std::system_error& error)
+        {
+            logger.Error("Failed to spawn the prerendered render thread: {}", error.what());
+            throw;
+        }
     }
     else
     {

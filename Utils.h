@@ -65,6 +65,10 @@ namespace Utils
 	bool FileExists(const std::string& path);
 	bool FileExists(const std::wstring& path);
 	bool FolderExists(const std::string& path);
+	// Replaces the user's profile folder in a path with "<USER>", for reports that get shared.
+	std::string AnonymizeUserPath(const std::string& path);
+	std::wstring WideFromUtf8(const std::string& text);
+	std::filesystem::path PathFromUtf8(const std::string& text);
 	template <typename T>
 	double GetCurrTime()
 	{

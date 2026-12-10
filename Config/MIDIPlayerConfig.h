@@ -125,6 +125,9 @@ struct MIDIPlayerConfig
 		// Path to an optional .CJCMCG chart used as the note counter/graph source. Empty means the
 		// counter simply counts the loaded MIDI.
 		std::string cjcmcgPath = "";
+		// A chart made for another cut of the song has its own timeline. When this is on, the chart
+		// is mapped onto the song's length so the counter keeps up with the video.
+		bool cjcmcgStretch = false;
 	};
 
 	struct ConfigNavigation
@@ -134,11 +137,27 @@ struct MIDIPlayerConfig
 		float seekBackwardSeconds = 10.0f;
 	};
 
+	// One track's share of the multiplier. `weight` multiplies the global value for that track:
+	// 0 leaves the track at 1x (a melody), 1 is the normal factor, 2..1000 farms it harder.
+	struct TrackWeight
+	{
+		uint16_t track = 0;
+		uint16_t weight = 1;
+
+		// Lets the renderers tell whether the weights they sampled under are still current (C++20
+		// does not generate this for an aggregate).
+		bool operator==(const TrackWeight&) const = default;
+	};
+
 	// Display-only "note farming" multiplier. It never touches the real note data, the
 	// renderer or the audio; it only inflates the counts shown by the note counter overlay.
-	//   displayed = (notes - melody) x multiplier + melody
+	//   displayed = (weighted notes - melody) x multiplier + melody + plain notes
+	// where a track's weighted notes are its notes times its weight, and `plain` is the notes of
+	// the tracks pinned to weight 0.
 	struct ConfigMultiplier
 	{
+		static constexpr uint16_t MAX_TRACK_WEIGHT = 1000;
+
 		bool enabled = false;
 		// Decimal digits kept as a string so absurdly large values (googol, centillion...)
 		// survive round-tripping through config.yml. "1" means disabled.
@@ -148,10 +167,10 @@ struct MIDIPlayerConfig
 		// NPS/polyphony are only boosted once they climb above this value.
 		// 0 boosts unconditionally, whatever the note count.
 		uint64_t npsPolyBoostThreshold = 0;
-		// Note tracks whose notes are left alone (0-based note-track index, i.e. the track numbers
-		// the note data itself carries). Unchecking the melody track here is how you farm only the
-		// rest of the song. Empty means every track is multiplied, which is the original behaviour.
-		std::vector<uint16_t> unmultipliedTracks{};
+		// Per-track weights (0-based note-track index, i.e. the track numbers the note data itself
+		// carries). Only tracks that differ from the normal 1 are stored, so a 62,831-track file
+		// still produces a short config.
+		std::vector<TrackWeight> trackWeights{};
 		// Preset clicks hand back a random number of the preset's size instead of a round power of
 		// ten, so the counter reads like a real note count.
 		bool randomizePresets = false;
@@ -161,32 +180,58 @@ struct MIDIPlayerConfig
 
 		bool IsActive() const { return enabled && value != "1"; }
 
-		bool IsTrackMultiplied(uint16_t track) const
+		// `trackWeights` is kept sorted by track, so a file with thousands of overrides still looks
+		// one up in a few comparisons.
+		uint16_t WeightFor(uint16_t track) const
 		{
-			return std::find(unmultipliedTracks.begin(), unmultipliedTracks.end(), track) ==
-				unmultipliedTracks.end();
+			const auto it = std::lower_bound(trackWeights.begin(), trackWeights.end(), track,
+				[](const TrackWeight& entry, uint16_t value) { return entry.track < value; });
+
+			return it != trackWeights.end() && it->track == track ? it->weight : 1;
 		}
 
-		// True when the multiplier is doing anything and at least one track opted out of it.
-		bool SplitsTracks() const { return IsActive() && !unmultipliedTracks.empty(); }
-
-		void SetTrackMultiplied(uint16_t track, bool multiplied)
+		bool HasTrackWeights() const
 		{
-			const auto it = std::find(unmultipliedTracks.begin(), unmultipliedTracks.end(), track);
+			return std::any_of(trackWeights.begin(), trackWeights.end(),
+				[](const TrackWeight& entry) { return entry.weight != 1; });
+		}
 
-			if (multiplied)
+		// True when some track is pinned to 1x, which is what the counter has to report separately.
+		bool HasPlainTracks() const
+		{
+			return std::any_of(trackWeights.begin(), trackWeights.end(),
+				[](const TrackWeight& entry) { return entry.weight == 0; });
+		}
+
+		bool IsTrackMultiplied(uint16_t track) const { return WeightFor(track) != 0; }
+
+		void SetTrackWeight(uint16_t track, uint16_t weight)
+		{
+			if (weight > MAX_TRACK_WEIGHT) weight = MAX_TRACK_WEIGHT;
+
+			const auto it = std::find_if(trackWeights.begin(), trackWeights.end(),
+				[track](const TrackWeight& entry) { return entry.track == track; });
+
+			if (weight == 1)
 			{
-				if (it != unmultipliedTracks.end())
-					unmultipliedTracks.erase(it);
-
+				if (it != trackWeights.end()) trackWeights.erase(it);
 				return;
 			}
 
-			if (it == unmultipliedTracks.end())
+			if (it != trackWeights.end())
 			{
-				unmultipliedTracks.push_back(track);
-				std::sort(unmultipliedTracks.begin(), unmultipliedTracks.end());
+				it->weight = weight;
+				return;
 			}
+
+			trackWeights.push_back({ track, weight });
+			std::sort(trackWeights.begin(), trackWeights.end(),
+				[](const TrackWeight& a, const TrackWeight& b) { return a.track < b.track; });
+		}
+
+		void SetTrackMultiplied(uint16_t track, bool multiplied)
+		{
+			SetTrackWeight(track, multiplied ? 1 : 0);
 		}
 	};
 

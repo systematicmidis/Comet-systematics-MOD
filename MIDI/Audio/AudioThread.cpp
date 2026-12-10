@@ -3,116 +3,164 @@
 #include "AudioThread.h"
 #include <thread>
 #include <vector>
+#include <array>
+#include <queue>
 #include <algorithm>
 #include <chrono>
+#include <climits>
+#include <system_error>
 #include "MIDI/TempoMap.h"
 #include "MIDI/MIDIDefs.h"
 
-struct PrecalculatedEvent
+#include "Debug/Logger.h"
+
+namespace
 {
-    long tick;
-    uint32_t message;
-};
+	// REFACTOR: one caller per translation unit; Debug/Logger.h stays out of pch.h by design.
+	static inline Logger::LogCaller logger = Logger::GetCaller("AudioThread");
+}
 
 void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 {
-    if (!seq || !timer) return;
+    if (!seq || !timer)
+    {
+        logger.Warn("AudioThread::Start ignored: sequence or timer is null");
+        return;
+    }
 
     Stop();
+    // REFACTOR: MIDIOut used to swallow its own init result; the outcome is logged here as well so a
+    // missing MIDI backend is visible even when playback still "starts".
     midiOut->Initialize();
+    logger.Info("Starting audio thread");
     stopFlag = false;
 
-    std::thread audioThread([this, seq, timer]() {
+    std::thread audioThread;
+    try
+    {
+    audioThread = std::thread([this, seq, timer]() {
         auto* tempoMap = seq->GetTempoMap();
+        if (!tempoMap)
+        {
+            threadWorking = false;
+            return;
+        }
+
         const auto resolution = seq->resolution;
+        const auto& chEvs = seq->mergedEvents;
 
-        std::vector<PrecalculatedEvent> events;
-        events.reserve(seq->notes * 2 + seq->mergedEvents.size());
-
-        for (const auto& ev : seq->mergedEvents)
+        // The song is walked instead of copied into one big sorted array. A large MIDI has
+        // hundreds of millions of notes, and two 16-byte events for each of them used to be
+        // tens of gigabytes (and a bad_alloc that killed the process when it did not fit).
+        // Every note already lives in a per-key sequence sorted by tick, so the player only
+        // keeps a cursor per key, one pending note-off per key, and the channel-event cursor.
+        struct NoteHead
         {
-            events.push_back({ ev.tick, ev.message });
-        }
+            long tick;
+            uint32_t key;
+        };
 
-        for (int i = 0; i < MIDI_KEYS; ++i)
+        struct NoteHeadLater
         {
-            NoteSequence& notes = seq->mergedNotes[i];
-            for (size_t j = 0; j < notes.Size(); j++)
+            bool operator()(const NoteHead& a, const NoteHead& b) const
             {
-                uint32_t nTick = notes.tick[j];
-                uint32_t nGate = notes.gate[j];
-                uint8_t nNote = notes.GetKey(j);
-                uint8_t nChannel = notes.GetChannel(j);
-                uint8_t nVel = notes.GetVelocity(j);
-
-                events.push_back({
-                    (long)nTick,
-                    0x90u | nChannel | ((uint32_t)nNote << 8) | ((uint32_t)nVel << 16)
-                    });
-
-                events.push_back({
-                    (long)nTick + (long)nGate,
-                    0x80u | nChannel | ((uint32_t)nNote << 8)
-                    });
+                if (a.tick != b.tick) return a.tick > b.tick;
+                return a.key > b.key;
             }
-        }
+        };
 
-        std::stable_sort(events.begin(), events.end(), [](const PrecalculatedEvent& a, const PrecalculatedEvent& b) { return a.tick < b.tick; });
+        struct PendingOff
+        {
+            long tick;
+            uint32_t message;
+        };
 
-        ResetEvents();
-
-        size_t cursor = 0;
-        uint32_t msg = 0;
-
-        auto syncToTick = [&](long tick)
+        struct PendingOffLater
+        {
+            bool operator()(const PendingOff& a, const PendingOff& b) const
             {
-                cursor = (size_t)(std::lower_bound(
-                    events.begin(),
-                    events.end(),
-                    tick,
-                    [](const PrecalculatedEvent& ev, long pos)
-                    {
-                        return ev.tick < pos;
-                    }) - events.begin());
+                return a.tick > b.tick;
+            }
+        };
 
-                for (const auto& ev : events)
-                {
-                    if (ev.tick > tick) break;
-                    if ((ev.message & 0xF0) == 0x80 || (ev.message & 0xF0) == 0x90) continue;
-                    midiOut->SendEvent(ev.message);
-                }
+        std::priority_queue<NoteHead, std::vector<NoteHead>, NoteHeadLater> noteHeads;
+        std::priority_queue<PendingOff, std::vector<PendingOff>, PendingOffLater> pendingOffs;
+        std::array<size_t, MIDI_KEYS> noteCursor{};
+        size_t chCursor = 0;
+
+        auto currentTick = [&](bool usePauseTime) -> long
+            {
+                const double seconds =
+                    usePauseTime && timer->IsPaused() ? timer->GetPauseTime() : timer->Elapsed();
+
+                return seq->timeBased
+                    ? (long)(seconds * TIME_BASED_MULTIPLIER)
+                    : (long)tempoMap->SecsToTicksFromMap(resolution, seconds);
             };
 
-        {
-            double currentTime = timer->IsPaused() ? timer->GetPauseTime() : timer->Elapsed();
-            const long startTick = seq->timeBased
-                ? (long)(currentTime * TIME_BASED_MULTIPLIER)
-                : (long)tempoMap->SecsToTicksFromMap(resolution, currentTime);
+        // Point every stream at `tick` and send the controller / program state needed to play
+        // from there. Notes that already started are not retriggered, exactly like before.
+        auto syncToTick = [&](long tick)
+            {
+                noteHeads = decltype(noteHeads)();
+                pendingOffs = decltype(pendingOffs)();
 
-            syncToTick(startTick);
-        }
+                for (size_t key = 0; key < MIDI_KEYS; ++key)
+                {
+                    const NoteSequence& notes = seq->mergedNotes[key];
+
+                    size_t lo = 0, hi = notes.Size();
+                    while (lo < hi)
+                    {
+                        const size_t mid = lo + (hi - lo) / 2;
+                        if ((long)notes.tick[mid] < tick) lo = mid + 1;
+                        else hi = mid;
+                    }
+
+                    noteCursor[key] = lo;
+                    if (lo < notes.Size())
+                        noteHeads.push({ (long)notes.tick[lo], static_cast<uint32_t>(key) });
+                }
+
+                chCursor = 0;
+                while (chCursor < chEvs.size() && chEvs[chCursor].tick <= tick)
+                    ++chCursor;
+
+                for (size_t i = 0; i < chCursor; ++i)
+                    midiOut->SendEvent(chEvs[i].message);
+            };
+
+        syncToTick(currentTick(true));
+
+        bool wasMuted = false;
 
         while (!stopFlag)
         {
             if (audioMuted)
             {
+                // While muted nothing may be sent; on unmute the player jumps to the timer's
+                // position instead of pouring every event missed during the mute into MIDI out.
+                wasMuted = true;
                 std::this_thread::sleep_for(std::chrono::microseconds(500));
                 continue;
             }
 
+            if (wasMuted)
+            {
+                wasMuted = false;
+                ResetEvents();
+                syncToTick(currentTick(true));
+            }
+
             const bool navigated = timer->HasNavigatedRecently();
-            const long currentTick = (long)tempoMap->SecsToTicksFromMap(resolution, timer->Elapsed());
-            long currPos = seq->timeBased ? (long)(timer->Elapsed() * TIME_BASED_MULTIPLIER) : (double)currentTick;
+            const long currPos = currentTick(false);
 
             if (navigated)
             {
                 ResetEvents();
-
-                long targetTick = seq->timeBased
+                syncToTick(seq->timeBased
                     ? (long)(timer->GetPauseTime() * TIME_BASED_MULTIPLIER)
-                    : (long)tempoMap->SecsToTicksFromMap(resolution, timer->GetPauseTime());
-
-                syncToTick(targetTick);
+                    : (long)tempoMap->SecsToTicksFromMap(resolution, timer->GetPauseTime()));
             }
 
             if (navigated || timer->PauseRequestedRecently())
@@ -128,15 +176,88 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 
             if (!timer->IsPaused())
             {
-                while (cursor < events.size() && events[cursor].tick <= currPos)
+                for (;;)
                 {
-                    if (stopFlag || audioMuted) break;
+                    // Next due event over note-offs, channel events and note-ons. Offs win a tie,
+                    // then channel state, then note-ons.
+                    long nextTick = LONG_MAX;
+                    int source = 0; // 1 = note-off, 2 = channel event, 3 = note-on
 
-                    const auto& ev = events[cursor++];
-                    midiOut->SendEvent(ev.message);
+                    if (!pendingOffs.empty())
+                    {
+                        nextTick = pendingOffs.top().tick;
+                        source = 1;
+                    }
+
+                    if (chCursor < chEvs.size())
+                    {
+                        const long tick = chEvs[chCursor].tick;
+                        if (tick < nextTick)
+                        {
+                            nextTick = tick;
+                            source = 2;
+                        }
+                    }
+
+                    if (!noteHeads.empty())
+                    {
+                        const long tick = noteHeads.top().tick;
+                        if (tick < nextTick)
+                        {
+                            nextTick = tick;
+                            source = 3;
+                        }
+                    }
+
+                    if (source == 0 || nextTick > currPos)
+                        break;
+
+                    if (source == 1)
+                    {
+                        midiOut->SendEvent(pendingOffs.top().message);
+                        pendingOffs.pop();
+                    }
+                    else if (source == 2)
+                    {
+                        midiOut->SendEvent(chEvs[chCursor].message);
+                        ++chCursor;
+                    }
+                    else
+                    {
+                        const uint32_t key = noteHeads.top().key;
+                        noteHeads.pop();
+
+                        const NoteSequence& notes = seq->mergedNotes[key];
+                        const size_t i = noteCursor[key]++;
+                        const long onTick = (long)notes.tick[i];
+                        const long offTick = onTick + (long)notes.gate[i];
+
+                        long nextOnTick = LONG_MAX;
+                        if (i + 1 < notes.Size())
+                        {
+                            nextOnTick = (long)notes.tick[i + 1];
+                            noteHeads.push({ nextOnTick, key });
+                        }
+
+                        const uint32_t message =
+                            0x90u | notes.GetChannel(i) |
+                            ((uint32_t)notes.GetKey(i) << 8) |
+                            ((uint32_t)notes.GetVelocity(i) << 16);
+
+                        midiOut->SendEvent(message);
+
+                        // A retrigger cuts the previous note anyway, so clamping the off to it
+                        // keeps at most one pending off per key instead of one per note.
+                        pendingOffs.push({
+                            std::min(offTick, nextOnTick),
+                            0x80u | notes.GetChannel(i) | ((uint32_t)notes.GetKey(i) << 8)
+                            });
+                    }
+
+                    if (stopFlag || audioMuted) break;
                 }
             }
-            
+
             std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
 
@@ -144,9 +265,18 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 
         threadWorking = false;
     });
+    }
+    catch (const std::system_error& error)
+    {
+        // REFACTOR: thread construction failures used to be unobservable.
+        logger.Error("Failed to spawn the audio thread: {}", error.what());
+        threadWorking = false;
+        throw;
+    }
 
     this->audioThread = std::move(audioThread);
     threadWorking = true;
+    logger.Info("Audio thread started");
 }
 
 void AudioThread::ResetEvents()

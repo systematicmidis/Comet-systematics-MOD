@@ -27,6 +27,7 @@ void CometDefaultThemes::InitializeDefaultThemes()
 	dmInfo.author = "ponluxime";
 	dmInfo.description = "Comet's default dark mode theme.";
 	dmInfo.version = 1;
+	DefaultDarkMode->darkTitleBar = true;
 
 	// ... but we need to change everything with dark mode
 	auto& dmColors = DefaultDarkMode->colors;

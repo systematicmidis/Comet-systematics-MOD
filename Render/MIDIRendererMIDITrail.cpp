@@ -1418,6 +1418,10 @@ void MIDIRendererMIDITrail::RenderNotes()
 	notesProgram->SetMat4("view", view);
 	notesProgram->SetMat4("projection", projection);
 	notesProgram->SetFloat("noteTransparency", settings.noteTransparency);
+	// The shader default is off, so a newly opened MIDI would otherwise keep its note
+	// tails behind the keyboard until the Eat notes checkbox was toggled. The checkbox
+	// updates this uniform, but loading a sequence does not.
+	notesProgram->SetInt("eatNotes", settings.eatNotes ? 1 : 0);
 
 	size_t noteID = 0;
 	size_t notesPassed = 0;

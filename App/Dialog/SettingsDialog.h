@@ -26,7 +26,8 @@ private:
 	void DrawAudioTab();
 	void DrawMIDITab();
 
-	// MOD tab: the note farming multiplier, the Graph overlay and the .CJCMCG counter source.
+	// MOD tab: the note farming multiplier. The Graph overlay lives on the Counter & Stats
+	// page and the .CJCMCG counter source on the MIDI tab.
 	void DrawModTab();
 	void DrawMultiplierPanel();
 	void DrawGraphPanel();

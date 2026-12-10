@@ -77,8 +77,27 @@ public:
 	virtual std::unique_ptr<MIDISequence> Load(bool timeBasedLoading = false) = 0;
 	virtual void Stop() { Progress::Stop(); }
 
+	// What the load measured, for File > Load report. Filled by the loader that produced the
+	// sequence, so the numbers describe this file even when repeats made the song larger than
+	// the note store.
+	struct LoadDetails
+	{
+		uint64_t uniqueNotes = 0;      // notes in the distinct tracks
+		uint64_t totalNotes = 0;       // notes after counting repeats
+		uint64_t storedNotes = 0;      // notes actually materialised
+		uint32_t repeatedTracks = 0;   // repeat instances that were counted, not stored
+		uint64_t entryBytes = 0;       // uncompressed MIDI size, when the archive header knew it
+		uint64_t mergeBytes = 0;       // peak size of the merge buffers
+		long long decodeMs = 0;        // time spent decompressing, 0 for an uncompressed file
+		long long mergeMs = 0;         // time spent merging notes
+		long long indexMs = 0;         // time spent indexing the note blocks
+	};
+
+	const LoadDetails& GetDetails() const { return details; }
+
 protected:
 	bool loadOnlyNotes = false;
+	LoadDetails details;
 
 	struct MIDIStreamInfo
 	{
@@ -96,6 +115,9 @@ protected:
 		std::string name;
 		long length = 0;
 		bool multiChannel = false;
+		// How many byte-identical copies of this track the file holds. A repeat shares the parsed
+		// notes of its origin instead of being copied once per track.
+		uint32_t multiplicity = 1;
 	};
 
 	// Track name meta events are free-form bytes; keep them short and printable so they can be

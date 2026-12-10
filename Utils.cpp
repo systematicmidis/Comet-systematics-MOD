@@ -13,6 +13,8 @@
 #include "imgui.h"
 #include <string_view>
 #include <charconv>
+#include <cctype>
+#include <cstdlib>
 
 #if defined(_WIN32)
     #include <windows.h>
@@ -534,12 +536,80 @@ namespace Utils
 
     bool FolderExists(const std::string& path)
     {
-        return FileExists(path) && std::filesystem::is_directory(path);
+        return FileExists(path) && std::filesystem::is_directory(PathFromUtf8(path));
+    }
+
+    std::string AnonymizeUserPath(const std::string& path)
+    {
+        if (path.empty()) return path;
+
+#ifdef _WIN32
+        const char* profileEnv = std::getenv("USERPROFILE");
+#else
+        const char* profileEnv = std::getenv("HOME");
+#endif
+        if (profileEnv == nullptr || *profileEnv == '\0') return path;
+
+        const std::string profile(profileEnv);
+        const std::size_t lastSep = profile.find_last_of("\\/");
+        if (lastSep == std::string::npos) return path;
+
+        const std::string parent = profile.substr(0, lastSep + 1);
+        const std::string name = profile.substr(lastSep + 1);
+        if (name.empty()) return path;
+
+        auto normalise = [](std::string text)
+        {
+            for (char& c : text)
+                if (c == '/') c = '\\';
+            return text;
+        };
+
+        auto lower = [](std::string text)
+        {
+            for (char& c : text)
+                c = (char)std::tolower((unsigned char)c);
+            return text;
+        };
+
+        const std::string target = lower(normalise(parent + name));
+        const std::string haystack = lower(normalise(path));
+        const std::size_t pos = haystack.find(target);
+        if (pos == std::string::npos) return path;
+
+        // Keep the separators the original path used and only hide the user's folder name.
+        return path.substr(0, pos) + path.substr(pos, parent.size()) + "<USER>" +
+            path.substr(pos + target.size());
+    }
+
+    std::wstring WideFromUtf8(const std::string& text)
+    {
+#ifdef _WIN32
+        if (text.empty()) return std::wstring();
+
+        const int wideLength = MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), nullptr, 0);
+        if (wideLength <= 0) return std::wstring();
+
+        std::wstring wide((size_t)wideLength, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), wide.data(), wideLength);
+        return wide;
+#else
+        return std::wstring(text.begin(), text.end());
+#endif
+    }
+
+    std::filesystem::path PathFromUtf8(const std::string& text)
+    {
+#ifdef _WIN32
+        const std::wstring wide = WideFromUtf8(text);
+        if (!wide.empty() || text.empty()) return std::filesystem::path(wide);
+#endif
+        return std::filesystem::path(text);
     }
 
     bool FileExists(const std::string& path)
     {
-        return std::filesystem::exists(path);
+        return std::filesystem::exists(PathFromUtf8(path));
     }
 
     bool FileExists(const std::wstring& path)

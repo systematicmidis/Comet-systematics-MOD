@@ -32,7 +32,15 @@ public:
 	std::vector<MIDIMessageEvent> mergedEvents{};
 	std::unique_ptr<TempoMap> tempoMap;
 	size_t noteTrackCount;
+	// Notes the file really holds. When repeated tracks are only counted, the per-key lists hold
+	// fewer than this; noteTrackMultiplicity lets the counter count each stored note once per
+	// repeat, so it still reaches this total.
 	long long notes = 0;
+	// Notes actually stored in mergedNotes. Equal to `notes` unless repeats were collapsed.
+	size_t storedNotes = 0;
+	// How many byte-identical copies of each note track the file held, indexed like the track
+	// index the note data carries. Empty when every track is unique.
+	std::vector<uint32_t> noteTrackMultiplicity{};
 	long length = 0;
 	uint32_t longestNoteLength = 0;
 	bool timeBased = false;
@@ -42,13 +50,20 @@ public:
 
 	TempoMap* GetTempoMap();
 
-	long GetNotes()
+	long long GetNotes()
 	{
 		return this->notes;
 	}
 	long GetLength()
 	{
 		return this->length;
+	}
+
+	// True when the note lists hold fewer notes than the file has, because its repeated tracks
+	// were counted instead of copied.
+	bool HasRepeatedTracks() const
+	{
+		return storedNotes < (size_t)notes;
 	}
 
 	void SetLength(long length)

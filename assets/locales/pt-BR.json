@@ -40,6 +40,8 @@
   "dialog.no": "Não",
 
   "dialog.loading.title": "Carregando...",
+
+  "dialog.load_error.title": "Could not load the MIDI",
     "dialog.load_report.title": "Load report",
 
   "dialog.render.title": "Renderizar vídeo",
@@ -157,6 +159,23 @@
   "dialog.settings.visual.counter.font": "Fonte",
   "dialog.settings.visual.counter.font.default": "Padrão",
   "dialog.settings.visual.counter.font.directory": "Diretório de fontes",
+  "dialog.settings.visual.counter.font.source": "Font source",
+  "dialog.settings.visual.counter.font.source.assets": "Assets font folder",
+  "dialog.settings.visual.counter.font.source.windows": "Windows fonts",
+  "dialog.settings.visual.counter.font.windows": "Windows font",
+  "dialog.settings.visual.counter.font.windows.select": "Select font...",
+  "dialog.settings.visual.counter.font.windows.hint": "Picked from C:\\Windows\\Fonts and loaded right away.",
+  "dialog.font_picker.title": "Select a Windows font",
+  "dialog.font_picker.search.hint": "Search fonts...",
+  "dialog.font_picker.recommended": "Recommended for this language: %s",
+  "dialog.font_picker.recommended.none": "Recommended",
+  "dialog.font_picker.note": "These fonts come from C:\\Windows\\Fonts. Picking one loads it immediately.",
+  "dialog.font_picker.failed": "The font could not be loaded while Comet is running; it will be used the next time Comet starts.",
+  "dialog.font_picker.none": "No fonts were found in the Windows font folder.",
+  "dialog.font_picker.noresults": "No fonts match this search.",
+  "menu.help.whatsnew": "What's New",
+  "dialog.whatsnew.title": "What's New",
+  "dialog.whatsnew.intro": "You are running Comet %s. Every version below lists what it added, removed or changed.",
 
   "dialog.settings.visual.counter.style": "Estilo",
   "dialog.settings.visual.counter.style.0": "Ultralight MIDI Player",

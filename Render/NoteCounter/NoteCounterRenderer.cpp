@@ -2,11 +2,15 @@
 #include "App/Fonts.h"
 #include "App/FontList.h"
 #include "imgui.h"
+#include <algorithm>
 #include <string>
 #include "Utils.h"
 #include "App/MIDIApp.h"
 #include "App/Localization/Localization.h"
 #include "NoteMultiplier.h"
+#include "MIDI/CJCMCGChart.h"
+#include "MIDI/MIDISequence.h"
+#include "MIDI/TempoMap.h"
 
 static void BeginNextCounterRow(const char* label)
 {
@@ -37,16 +41,8 @@ void NoteCounterRenderer::Render(float heightOffset)
 	plainNotesPerSecond = app->GetPlainNotesPerSecond();
 	plainPolyphonyNotes = app->GetPlainPolyphony();
 
-	// font magic
-	ImFont* fontToUse = nullptr;
-	for (const auto& f : app->GetFontList()->GetFonts())
-	{
-		if (f.path == config->overlayInfo.selectedFontPath)
-		{
-			fontToUse = f.font;
-			break;
-		}
-	}
+	// font magic (assets fonts and a picked Windows font are both looked up here)
+	ImFont* fontToUse = app->GetFontList()->FindFont(config->overlayInfo.selectedFontPath);
 
 	lastCounterYOffset = heightOffset;
 	switch (counterAlignment)
@@ -112,62 +108,135 @@ void NoteCounterRenderer::RenderUMP(float counterScale)
 		ImGui::SetWindowFontScale(counterScale);
 
 		// unfortunate that i have to completely change how i calculate counter width, else it fucks with the overall counter width
-		// hence why it was wider than usual when the scake is 1.0 :/
+		// hence why it was wider than usual when the scale is 1.0 :/
 
-		struct CounterRow { std::string label; char value[512]; };
+		// `capacity` is the longest value this row can reach for the loaded song. The panel is
+		// measured from those instead of the live numbers, so it keeps one width from the first
+		// note to the last instead of stepping wider every time a count gains a digit.
+		struct CounterRow { std::string label; char value[512]; char capacity[512]; };
 		CounterRow rows[6];
 		int rowCount = 0;
+
+		uint64_t maxNotes = noteCounterInfo->notesPassed.value;
+		uint64_t maxTicks = noteCounterInfo->tick.value;
+		double maxSeconds = noteCounterInfo->timeSeconds.value;
+
+		if (const CJCMCGChart* chart = app->GetCounterChart())
+		{
+			maxNotes = std::max(maxNotes, chart->totalNotes);
+			maxTicks = std::max(maxTicks, (uint64_t)chart->tickCount);
+			maxSeconds = std::max(maxSeconds, chart->LengthSeconds());
+		}
+		else if (MIDISequence* seq = app->GetRendererSequence())
+		{
+			maxNotes = std::max(maxNotes, seq->notes > 0 ? (uint64_t)seq->notes : 0);
+			const double lengthSeconds = (double)seq->GetLength() / 1000.0;
+			maxSeconds = std::max(maxSeconds, lengthSeconds);
+
+			if (TempoMap* tempoMap = seq->GetTempoMap())
+			{
+				// A render runs a few seconds past the end of the song, so leave that much headroom.
+				const long endTick = tempoMap->SecsToTicksFromMap(seq->resolution, lengthSeconds + 5.0);
+				maxTicks = std::max(maxTicks, endTick > 0 ? (uint64_t)endTick : 0);
+			}
+		}
+
+		// The multiplied total bounds every count and rate the counter can print.
+		const std::string maxCount = NoteMultiplier::FormatCount(config, maxNotes);
 
 		if (noteCounterInfo->tick.shown)
 		{
 			auto ticks = noteCounterInfo->tick.value;
 			OverlayUtils::FormatText(rows[rowCount].value, "%s/%u", Utils::FormatWithCommas(ticks > 0 ? ticks : 0).c_str(), noteCounterInfo->ppq.value);
+			OverlayUtils::FormatText(rows[rowCount].capacity, "%s/%u", Utils::FormatWithCommas(maxTicks).c_str(), noteCounterInfo->ppq.value);
 			rows[rowCount].label = TRANSLATE("counter.tick");
 			rowCount++;
 		}
 		if (noteCounterInfo->timeSeconds.shown)
 		{
 			OverlayUtils::FormatText(rows[rowCount].value, "%s", Utils::FormatDuration2(noteCounterInfo->timeSeconds.value * 1000).c_str());
+			OverlayUtils::FormatText(rows[rowCount].capacity, "%s", Utils::FormatDuration2(maxSeconds * 1000).c_str());
 			rows[rowCount].label = TRANSLATE("counter.time");
 			rowCount++;
 		}
 		if (noteCounterInfo->bpm.shown)
 		{
 			OverlayUtils::FormatText(rows[rowCount].value, "%.1f", noteCounterInfo->bpm.value);
+			OverlayUtils::FormatText(rows[rowCount].capacity, "%.1f", std::max(9999.9, noteCounterInfo->bpm.value));
 			rows[rowCount].label = TRANSLATE("counter.bpm");
 			rowCount++;
 		}
 		if (noteCounterInfo->notesPassed.shown)
 		{
 			OverlayUtils::FormatText(rows[rowCount].value, "%s", NoteMultiplier::FormatCount(config, noteCounterInfo->notesPassed.value, playedPlainNotes).c_str());
+			OverlayUtils::FormatText(rows[rowCount].capacity, "%s", maxCount.c_str());
 			rows[rowCount].label = TRANSLATE("counter.notes");
 			rowCount++;
 		}
 		if (noteCounterInfo->notesPerSecond.shown)
 		{
 			OverlayUtils::FormatText(rows[rowCount].value, "%s", NoteMultiplier::FormatBoosted(config, noteCounterInfo->notesPerSecond.value, noteCounterInfo->notesPassed.value, plainNotesPerSecond, playedPlainNotes).c_str());
+			OverlayUtils::FormatText(rows[rowCount].capacity, "%s", maxCount.c_str());
 			rows[rowCount].label = TRANSLATE("counter.nps");
 			rowCount++;
 		}
 		if (noteCounterInfo->polyphony.shown)
 		{
 			OverlayUtils::FormatText(rows[rowCount].value, "%s", NoteMultiplier::FormatBoosted(config, noteCounterInfo->polyphony.value, noteCounterInfo->notesPassed.value, plainPolyphonyNotes, playedPlainNotes).c_str());
+			OverlayUtils::FormatText(rows[rowCount].capacity, "%s", maxCount.c_str());
 			rows[rowCount].label = TRANSLATE("counter.poly");
 			rowCount++;
 		}
+
+		// A proportional font gives every digit a slightly different advance, so measure each
+		// value with every digit replaced by the widest digit. Combined with the per-row capacity
+		// strings above, that gives the value column one fixed width for the whole song.
+		char widestDigit = '0';
+		float widestDigitWidth = 0.0f;
+		for (char digit = '0'; digit <= '9'; ++digit)
+		{
+			const char glyph[] = { digit, '\0' };
+			const float glyphWidth = ImGui::CalcTextSize(glyph).x;
+			if (glyphWidth > widestDigitWidth)
+			{
+				widestDigitWidth = glyphWidth;
+				widestDigit = digit;
+			}
+		}
+
+		auto widestDigitTextWidth = [&](const char* text)
+		{
+			std::string valueTemplate = text;
+			for (char& c : valueTemplate)
+			{
+				if (c >= '0' && c <= '9') c = widestDigit;
+			}
+
+			return ImGui::CalcTextSize(valueTemplate.c_str()).x;
+		};
 
 		float labelColWidth = 0.0f, valueColWidth = 0.0f;
 		for (int i = 0; i < rowCount; i++)
 		{
 			labelColWidth = std::max(labelColWidth, ImGui::CalcTextSize(rows[i].label.c_str()).x);
-			valueColWidth = std::max(valueColWidth, ImGui::CalcTextSize(rows[i].value).x);
+			valueColWidth = std::max(valueColWidth, widestDigitTextWidth(rows[i].capacity));
+			valueColWidth = std::max(valueColWidth, widestDigitTextWidth(rows[i].value));
 		}
 
 		float windowPaddingX = 5.0f * counterScale;
-		float cellPaddingX = ImGui::GetStyle().CellPadding.x; // matches the ImGuiStyleVar_CellPadding pushed in Render()
-		float naturalContentWidth = labelColWidth + valueColWidth + cellPaddingX * 4.0f;
+		// The style's CellPadding is pushed negative in Render() to pull the columns together, so it
+		// can't size the table: using it left the value column too narrow and a huge multiplied
+		// count wrapped onto a second line.
+		float cellSpacingX = 8.0f * counterScale;
+		float naturalContentWidth = labelColWidth + valueColWidth + cellSpacingX * 4.0f;
 		float minContentWidth = std::max(0.0f, minCounterWidth - windowPaddingX * 2.0f);
 		float tableWidth = std::max(minContentWidth, naturalContentWidth);
+
+		// An absurd count must not stretch the counter over the whole screen: past half of the
+		// screen the value is abbreviated (RightAlignedTableText) instead of widening the panel.
+		const float maxContentWidth = std::max(minContentWidth,
+			ImGui::GetIO().DisplaySize.x * 0.5f - windowPaddingX * 2.0f);
+		tableWidth = std::min(tableWidth, maxContentWidth);
 
 		if (ImGui::BeginTable("counterStats", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoClip, ImVec2(tableWidth, 0.0f)))
 		{

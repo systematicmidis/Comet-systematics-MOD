@@ -8,20 +8,6 @@
 #include <atomic>
 #include <mutex>
 #include <thread>
-#include <queue>
-
-struct ScheduledEvent
-{
-	MIDIMessageEvent event;
-};
-
-struct CompareTick
-{
-	bool operator()(const ScheduledEvent& a, const ScheduledEvent& b) const
-	{
-		return a.event.tick > b.event.tick;
-	}
-};
 
 class AudioThread : public AudioEngine
 {

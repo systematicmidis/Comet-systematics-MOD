@@ -116,9 +116,24 @@ public:
 		size_t tempos = 0;
 		size_t timeSignatures = 0;
 		bool timeBased = false;
+
+		// What the repeats did to the load: how many notes the distinct tracks hold, how many were
+		// counted, and how many had to be stored.
+		uint64_t uniqueNotes = 0;
+		uint64_t storedNotes = 0;
+		uint32_t repeatedTracks = 0;
+		uint64_t entryBytes = 0;
+		uint64_t mergeBytes = 0;
+		long long decodeMilliseconds = 0;
+		long long mergeMilliseconds = 0;
+		long long indexMilliseconds = 0;
 	};
 
 	const LoadReport& GetLastLoadReport() const { return lastLoadReport; }
+
+	// A load that failed (out of memory, damaged file, ...) hands its reason over here. The
+	// UI shows it as a normal message, so a bad file can no longer abort the process.
+	std::string TakeLoadError();
 
 	// How much of each counter metric came from tracks the multiplier leaves alone. Measured
 	// once per frame so the counter and the Graph overlay show exactly the same numbers.
@@ -131,6 +146,9 @@ public:
 	void ClearCounterSource();
 	const std::string& GetCounterSourcePath() const { return counterSourcePath; }
 	const CJCMCGChart* GetCounterChart() const { return counterChart.get(); }
+	// Set when the loaded chart's timeline does not match this song, so the settings page can warn
+	// instead of letting the counter drift away from the video.
+	const std::string& GetCounterSourceWarning() const { return counterSourceWarning; }
 
 	const RenderSettings& GetCurrentRenderSettings() const { return currentRenderSettings; }
 
@@ -182,14 +200,21 @@ private:
 	std::shared_ptr<MIDITimer> timer;
 	std::unique_ptr<MIDIAudio> midiAudio;
 
-	// MOD: note farming (multiplier) support. The track counter measures the plain part of
-	// each metric, the chart scan drives the counter when a .CJCMCG source is loaded, and the
-	// graph overlay plots the same numbers the counter shows.
+	// MOD: note farming (multiplier) support. The track counter weighs every stored note (its track's
+	// weight times its repeat count, both folded into one number), the chart scan drives the counter
+	// when a .CJCMCG source is loaded, and the graph overlay plots the same numbers the counter shows.
 	void UpdateOverlayRates();
+	void RebuildOverlayWeights(MIDISequence* sequence);
+	bool NeedsWeightedCounts() const;
 	std::unique_ptr<TrackNoteCounter> overlayTrackCounter;
 	std::unique_ptr<CounterChartScan> counterScan;
 	std::shared_ptr<CJCMCGChart> counterChart;
 	std::string counterSourcePath;
+	std::string counterSourceWarning;
+	// Resolved weight per note track, rebuilt when the sequence or the track weights change.
+	std::vector<uint32_t> overlayWeights{};
+	const MIDISequence* overlayWeightsSequence = nullptr;
+	std::vector<MIDIPlayerConfig::TrackWeight> overlayWeightsConfig{};
 	uint64_t plainPlayedNotes = 0;
 	uint64_t plainNotesPerSecond = 0;
 	uint64_t plainPolyphonyNotes = 0;
@@ -230,6 +255,15 @@ private:
 	int currentFrame = 0;
 	std::vector<uint8_t> exportPixels{};
 	std::unique_ptr<FFmpegPipe> ffmpegPipe;
+
+	// The loader is owned by the app rather than the loading thread: the loading dialog reads
+	// its progress while the parse runs, so it has to outlive the thread that fills it. Once the
+	// sequence is applied (or the load failed) it is dropped again together with the file bytes
+	// it mapped, so a song does not keep its loader for the whole session.
+	std::unique_ptr<AbstractMIDILoader> activeLoader;
+	void ReleaseLoader();
+	std::mutex loadErrorMutex;
+	std::string pendingLoadError;
 
 	// staging variables for thread-safe loading
 	std::unique_ptr<MIDISequence> pendingSeq;

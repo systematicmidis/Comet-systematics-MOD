@@ -23,6 +23,7 @@ class MessageDialog;
 class UpdateDialog;
 class ArchiveEntryDialog;
 class LoadReportDialog;
+class WhatsNewDialog;
 struct GLFWwindow;
 
 struct WindowLaunchOptions
@@ -160,4 +161,5 @@ private:
 	std::unique_ptr<UpdateDialog> updateDialog;
 	std::unique_ptr<ArchiveEntryDialog> archiveEntryDialog;
 	std::unique_ptr<LoadReportDialog> loadReportDialog;
+	std::unique_ptr<WhatsNewDialog> whatsNewDialog;
 };

@@ -4,6 +4,7 @@
 #include "App/MIDIApp.h"
 #include "MIDI/MIDISequence.h"
 #include "MIDI/CJCMCGChart.h"
+#include "Render/NoteCounter/NoteCounterInfo.h"
 #include "Render/NoteCounter/NoteMultiplier.h"
 
 #include "App/UI/Layout/ForumLayout.h"
@@ -26,6 +27,27 @@ namespace
 	std::string ShortCount(const std::string& digits)
 	{
 		return digits.size() > 7 ? Utils::AbbreviateBigNumber(digits) : digits;
+	}
+
+	// The leading digits as a double, for the "how far to the target" readout where a couple of
+	// digits of precision are all that is wanted (the counter's own numbers stay exact strings).
+	double DigitsToDouble(const std::string& digits)
+	{
+		double value = 0.0;
+		std::size_t taken = 0;
+
+		for (char c : digits)
+		{
+			if (c < '0' || c > '9') continue;
+
+			value = value * 10.0 + (double)(c - '0');
+			if (++taken == 18) break;
+		}
+
+		for (std::size_t rest = taken; rest < digits.size(); ++rest)
+			value *= 10.0;
+
+		return value;
 	}
 
 	void DrawColorField(ForumLayout& layout, const char* id, const char* label,
@@ -88,6 +110,14 @@ const std::vector<uint64_t>& SettingsDialog::TrackNoteTotals(const MIDISequence*
 		}
 	}
 
+	// A repeated track is stored once and counted many times, so its share is the number of copies
+	// the file held. Without this the list adds up to the stored notes instead of the song.
+	for (std::size_t track = 0; track < trackNoteTotals.size(); ++track)
+	{
+		if (track < sequence->noteTrackMultiplicity.size())
+			trackNoteTotals[track] *= sequence->noteTrackMultiplicity[track];
+	}
+
 	return trackNoteTotals;
 }
 
@@ -104,18 +134,6 @@ void SettingsDialog::DrawModTab()
 		ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.counter").c_str());
 		ImGui::Spacing();
 		DrawMultiplierPanel();
-
-		ImGui::Spacing();
-		ImGui::Spacing();
-		ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.graph").c_str());
-		ImGui::Spacing();
-		DrawGraphPanel();
-
-		ImGui::Spacing();
-		ImGui::Spacing();
-		ImGui::SeparatorText(TRANSLATE("dialog.settings.mod.source").c_str());
-		ImGui::Spacing();
-		DrawCounterSourcePanel();
 	}
 	ImGui::EndChild();
 }
@@ -129,18 +147,19 @@ void SettingsDialog::DrawMultiplierPanel()
 
 	const std::vector<uint64_t>& trackTotals = TrackNoteTotals(seq);
 
-	// Notes kept out of the multiplication by the per-track selection.
-	uint64_t excludedNotes = 0;
-	for (uint16_t track : config->multiplier.unmultipliedTracks)
+	// The two halves the counter works with: the farmed notes, weighted per track, and the notes of
+	// the tracks pinned to 1x, which are added back untouched.
+	uint64_t weightedNotes = 0;
+	uint64_t plainNotes = 0;
+	for (std::size_t track = 0; track < trackTotals.size(); ++track)
 	{
-		if (track < trackTotals.size())
-			excludedNotes += trackTotals[track];
+		const uint16_t weight = config->multiplier.WeightFor((uint16_t)track);
+		if (weight == 0) plainNotes += trackTotals[track];
+		else weightedNotes += trackTotals[track] * weight;
 	}
 
-	const uint64_t melody = std::min(config->multiplier.melodyNotes, totalNotes);
-	const uint64_t applied = totalNotes > excludedNotes ? totalNotes - excludedNotes : 0;
-	const uint64_t melodyClamped = std::min(melody, applied);
-	const uint64_t farmingNotes = applied > melodyClamped ? applied - melodyClamped : 0;
+	const uint64_t melodyClamped = std::min(config->multiplier.melodyNotes, weightedNotes);
+	const uint64_t farmingNotes = weightedNotes - melodyClamped;
 
 	ImGui::TextWrapped("%s", TRANSLATE("dialog.settings.mod.counter.description").c_str());
 	ImGui::Spacing();
@@ -184,9 +203,8 @@ void SettingsDialog::DrawMultiplierPanel()
 				// multiplier projects, so it doubles as a preview of the counter.
 				if (!multiplierTargetActive && totalNotes > 0)
 				{
-					const std::string projected = config->multiplier.IsActive()
-						? NoteMultiplier::CountDigits(config, totalNotes, excludedNotes)
-						: std::to_string(totalNotes);
+					const std::string projected =
+						NoteMultiplier::CountWeighted(config, weightedNotes, plainNotes);
 					std::snprintf(multiplierTargetInput, sizeof(multiplierTargetInput), "%s",
 						projected.c_str());
 				}
@@ -207,8 +225,10 @@ void SettingsDialog::DrawMultiplierPanel()
 					}
 					else if (!target.empty())
 					{
-						const std::string numerator =
-							Utils::BigSubU64(Utils::BigSubU64(target, melody), excludedNotes);
+						// Solve (target - melody - plain) / farmed for the global factor, with the
+						// per-track weights already folded into `farmingNotes`.
+						const std::string numerator = Utils::BigSubU64(
+							Utils::BigSubU64(target, melodyClamped), plainNotes);
 						const std::string factor =
 							Utils::BigDivU64(numerator, farmingNotes, nullptr);
 
@@ -222,9 +242,8 @@ void SettingsDialog::DrawMultiplierPanel()
 
 				if (farmingNotes > 0)
 				{
-					const std::string reaches = config->multiplier.IsActive()
-						? NoteMultiplier::CountDigits(config, totalNotes, excludedNotes)
-						: std::to_string(totalNotes);
+					const std::string reaches =
+						NoteMultiplier::CountWeighted(config, weightedNotes, plainNotes);
 
 					ImGui::TextDisabled("%s %s  ->  %s %s",
 						TRANSLATE("dialog.settings.mod.counter.multiplier").c_str(),
@@ -300,8 +319,8 @@ void SettingsDialog::DrawMultiplierPanel()
 			{
 				const std::string shown =
 					randomize && isSelected ? config->multiplier.value : preset.digits;
-				const std::string projected =
-					NoteMultiplier::CountDigitsWith(totalNotes, shown, melody, excludedNotes);
+				const std::string projected = NoteMultiplier::CountDigitsWith(
+					weightedNotes + plainNotes, shown, melodyClamped, plainNotes);
 
 				label += "  ->  ";
 				label += ShortCount(projected);
@@ -346,51 +365,68 @@ void SettingsDialog::DrawMultiplierPanel()
 		ImGui::TextWrapped("%s", TRANSLATE("dialog.settings.mod.tracks.tooltip").c_str());
 		ImGui::Spacing();
 
-		const std::size_t multipliedTracks = trackTotals.size() -
-			std::min(trackTotals.size(), config->multiplier.unmultipliedTracks.size());
+		std::size_t multipliedTracks = 0;
+		for (std::size_t track = 0; track < trackTotals.size(); track++)
+			if (config->multiplier.WeightFor((uint16_t)track) != 0) multipliedTracks++;
+
 		ImGui::Text("%s: %zu/%zu",
 			TRANSLATE("dialog.settings.mod.tracks.multiplied").c_str(),
 			multipliedTracks, trackTotals.size());
 
 		if (ImGui::SmallButton(TRANSLATE("dialog.settings.mod.tracks.all").c_str()))
-			config->multiplier.unmultipliedTracks.clear();
+			config->multiplier.trackWeights.clear();
 
 		ImGui::SameLine();
 
 		if (ImGui::SmallButton(TRANSLATE("dialog.settings.mod.tracks.none").c_str()))
 		{
-			config->multiplier.unmultipliedTracks.clear();
 			for (std::size_t track = 0; track < trackTotals.size(); track++)
-				config->multiplier.unmultipliedTracks.push_back((uint16_t)track);
+				config->multiplier.SetTrackWeight((uint16_t)track, 0);
 		}
 
 		ImGui::Spacing();
 
 		if (ImGui::BeginChild("##multiplierTracks", ImVec2(0.0f, 200.0f), ImGuiChildFlags_Borders))
 		{
-			for (std::size_t track = 0; track < trackTotals.size(); track++)
+			// A large file lists thousands of tracks, so only the rows on screen are drawn.
+			ImGuiListClipper clipper;
+			clipper.Begin((int)trackTotals.size());
+			while (clipper.Step())
 			{
-				const uint16_t trackIndex = (uint16_t)track;
-				bool multiplied = config->multiplier.IsTrackMultiplied(trackIndex);
+				for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+				{
+					const std::size_t track = (std::size_t)row;
+					const uint16_t trackIndex = (uint16_t)track;
+					bool multiplied = config->multiplier.IsTrackMultiplied(trackIndex);
 
-				std::string name = track < seq->noteTrackNames.size()
-					? seq->noteTrackNames[track]
-					: std::string();
-				if (name.empty())
-					name = TRANSLATE("dialog.settings.mod.track") + " "
-						+ std::to_string(track + 1);
+					std::string name = track < seq->noteTrackNames.size()
+						? seq->noteTrackNames[track]
+						: std::string();
+					if (name.empty())
+						name = TRANSLATE("dialog.settings.mod.track") + " "
+							+ std::to_string(track + 1);
 
-				ImGui::PushID((int)track);
-				if (ImGui::Checkbox("##multiplyTrack", &multiplied))
-					config->multiplier.SetTrackMultiplied(trackIndex, multiplied);
+					ImGui::PushID((int)track);
+					if (ImGui::Checkbox("##multiplyTrack", &multiplied))
+						config->multiplier.SetTrackMultiplied(trackIndex, multiplied);
 
-				ImGui::SameLine();
-				ImGui::Text("%s", name.c_str());
-				ImGui::SameLine();
-				ImGui::TextDisabled("(%s %s)",
-					Utils::FormatWithCommas(trackTotals[track]).c_str(),
-					TRANSLATE("dialog.settings.mod.tracks.notes").c_str());
-				ImGui::PopID();
+					ImGui::SameLine();
+					ImGui::BeginDisabled(!multiplied);
+					int weight = (int)config->multiplier.WeightFor(trackIndex);
+					ImGui::SetNextItemWidth(70.0f);
+					if (ImGui::InputInt("##trackWeight", &weight))
+						config->multiplier.SetTrackWeight(trackIndex, (uint16_t)std::clamp(weight, 1,
+							(int)MIDIPlayerConfig::ConfigMultiplier::MAX_TRACK_WEIGHT));
+					ImGui::EndDisabled();
+
+					ImGui::SameLine();
+					ImGui::Text("%s", name.c_str());
+					ImGui::SameLine();
+					ImGui::TextDisabled("(%s %s)",
+						Utils::FormatWithCommas(trackTotals[track]).c_str(),
+						TRANSLATE("dialog.settings.mod.tracks.notes").c_str());
+					ImGui::PopID();
+				}
 			}
 		}
 		ImGui::EndChild();
@@ -401,9 +437,7 @@ void SettingsDialog::DrawMultiplierPanel()
 
 	if (totalNotes > 0)
 	{
-		const std::string digits = config->multiplier.IsActive()
-			? NoteMultiplier::CountDigits(config, totalNotes, excludedNotes)
-			: std::to_string(totalNotes);
+		const std::string digits = NoteMultiplier::CountWeighted(config, weightedNotes, plainNotes);
 
 		ImGui::Text("%s: %s %s",
 			TRANSLATE("dialog.settings.mod.counter.loaded").c_str(),
@@ -414,10 +448,22 @@ void SettingsDialog::DrawMultiplierPanel()
 			Utils::FormatWithCommas(digits).c_str());
 		ImGui::TextDisabled("(%s)", Utils::AbbreviateBigNumber(digits).c_str());
 
-		if (excludedNotes > 0)
+		if (plainNotes > 0)
 			ImGui::TextDisabled("%s %s",
-				Utils::FormatWithCommas(excludedNotes).c_str(),
+				Utils::FormatWithCommas(plainNotes).c_str(),
 				TRANSLATE("dialog.settings.mod.counter.left").c_str());
+
+		// How far the counter has got towards the count the multiplier is heading for.
+		const uint64_t played = app->GetNoteCounterInfo()->notesPassed.value;
+		const double target = DigitsToDouble(digits);
+		if (target > 0.0)
+		{
+			const double percent = std::clamp(100.0 * (double)played / target, 0.0, 100.0);
+			const std::string remaining = Utils::BigSubU64(digits, played);
+			ImGui::TextDisabled("%.1f%% of %s  -  %s to go", percent,
+				Utils::AbbreviateBigNumber(digits).c_str(),
+				Utils::AbbreviateBigNumber(remaining).c_str());
+		}
 	}
 	else
 	{
@@ -458,16 +504,21 @@ void SettingsDialog::DrawGraphPanel()
 		TRANSLATE("dialog.settings.mod.graph.width").c_str(),
 		TRANSLATE("dialog.settings.mod.graph.width.tooltip").c_str(),
 		[&]() {
+			// The config stores a fraction, but showing that through "%.0f%%" turned 32% into "0%".
+			float percent = graph.widthFraction * 100.0f;
 			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::SliderFloat("##graphWidthFraction", &graph.widthFraction, 0.1f, 0.9f, "%.0f%%");
+			if (ImGui::SliderFloat("##graphWidthFraction", &percent, 10.0f, 100.0f, "%.0f%%"))
+				graph.widthFraction = percent / 100.0f;
 		});
 
 	layout.AddFieldWithTooltip("##height",
 		TRANSLATE("dialog.settings.mod.graph.height").c_str(),
 		TRANSLATE("dialog.settings.mod.graph.height.tooltip").c_str(),
 		[&]() {
+			float percent = graph.heightFraction * 100.0f;
 			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::SliderFloat("##graphHeightFraction", &graph.heightFraction, 0.1f, 0.9f, "%.0f%%");
+			if (ImGui::SliderFloat("##graphHeightFraction", &percent, 10.0f, 100.0f, "%.0f%%"))
+				graph.heightFraction = percent / 100.0f;
 		});
 
 	layout.AddFieldWithTooltip("##alignment",
@@ -496,9 +547,8 @@ void SettingsDialog::DrawGraphPanel()
 		TRANSLATE("dialog.settings.mod.graph.zoomout.tooltip").c_str(),
 		[&]() {
 			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::SliderFloat("##zoomOutMin", &graph.zoomOutMinSeconds, 0.1f, 5.0f, "%.1f s");
-			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::SliderFloat("##zoomOutMax", &graph.zoomOutMaxSeconds, 0.1f, 10.0f, "%.1f s");
+			ImGui::DragFloatRange2("##zoomOutSpan", &graph.zoomOutMinSeconds, &graph.zoomOutMaxSeconds,
+				0.05f, 0.1f, 10.0f, "%.1f s", "%.1f s");
 		});
 
 	DrawColorField(layout, "##npsColor",
@@ -554,6 +604,16 @@ void SettingsDialog::DrawCounterSourcePanel()
 		if (!app->LoadCounterSource(config->midi.cjcmcgPath.c_str()))
 			config->midi.cjcmcgPath.clear();
 	}
+
+	if (!app->GetCounterSourceWarning().empty())
+	{
+		ImGui::Spacing();
+		ImGui::TextWrapped("%s", app->GetCounterSourceWarning().c_str());
+	}
+
+	// A chart written for a different cut of the song still lines up once its timeline is mapped
+	// onto this one, which is enough for a counter that only needs the note density.
+	ImGui::Checkbox("Stretch chart to song length", &config->midi.cjcmcgStretch);
 	ImGui::EndDisabled();
 
 	if (chart != nullptr)

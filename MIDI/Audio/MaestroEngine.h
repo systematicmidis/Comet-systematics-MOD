@@ -75,7 +75,9 @@ private:
 		uint32_t epoch = 0;      // which (re)sync this event belongs to
 	};
 
-	static constexpr size_t RING_SIZE = size_t(1) << 16;
+	// Bigger ring buffer: 1,048,576 events, but cheap in memory (16 MB). Dense sections can
+	// queue far more than the old 65,536 without blocking the generator.
+	static constexpr size_t RING_SIZE = size_t(1) << 20;
 	static constexpr size_t RING_MASK = RING_SIZE - 1;
 
 	std::vector<SchedEvent> ring;

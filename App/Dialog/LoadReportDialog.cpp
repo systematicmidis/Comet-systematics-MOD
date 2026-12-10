@@ -29,7 +29,9 @@ void LoadReportDialog::DrawContent()
 		ImGui::TextWrapped("%s", value.c_str());
 	};
 
-	std::string file = report.path;
+	// The report is copied into issues as-is, so the Windows profile's folder name (which is
+	// usually the user's name) is hidden.
+	std::string file = Utils::AnonymizeUserPath(report.path);
 	if (!report.entry.empty())
 		file += "  (" + report.entry + ")";
 	row("File", file);
@@ -50,6 +52,25 @@ void LoadReportDialog::DrawContent()
 	if (report.timeBased)
 		row("Timing", "time based (the ticks are seconds), not PPQ");
 
+	if (report.repeatedTracks > 0 || report.storedNotes < (uint64_t)report.notes)
+	{
+		row("Repeats", std::to_string(report.repeatedTracks) + " repeated track(s) counted, not decoded again");
+		row("Notes stored", Utils::FormatWithCommas(report.storedNotes) + " of "
+			+ Utils::FormatWithCommas((unsigned long long)report.notes));
+		ImGui::TextDisabled("Each stored track is counted once per repeat, so the counter still reaches every note.");
+	}
+
+	if (report.entryBytes > 0)
+		row("MIDI inside the archive", Utils::FormatFilesize(report.entryBytes, 2));
+	if (report.decodeMilliseconds > 0)
+		row("Decompress", std::to_string(report.decodeMilliseconds) + " ms");
+	if (report.mergeMilliseconds > 0)
+		row("Merge notes", std::to_string(report.mergeMilliseconds) + " ms");
+	if (report.indexMilliseconds > 0)
+		row("Index notes", std::to_string(report.indexMilliseconds) + " ms");
+	if (report.mergeBytes > 0)
+		row("Note store", Utils::FormatFilesize(report.mergeBytes, 2));
+
 	ImGui::Spacing();
 	ImGui::Separator();
 	ImGui::Spacing();
@@ -64,6 +85,15 @@ void LoadReportDialog::DrawContent()
 	summary += "Keys: " + std::to_string(report.keysUsed) + " of 128\n";
 	summary += "Length: " + Utils::FormatDuration2(report.lengthSeconds * 1000.0) + "\n";
 	summary += "Resolution: " + std::to_string(report.resolution) + " PPQ\n";
+	if (report.repeatedTracks > 0)
+	{
+		summary += "Repeats: " + std::to_string(report.repeatedTracks) + " counted, not decoded again\n";
+		summary += "Stored: " + std::to_string(report.storedNotes) + " of " + std::to_string(report.notes) + " notes\n";
+	}
+	if (report.decodeMilliseconds > 0)
+		summary += "Decompress: " + std::to_string(report.decodeMilliseconds) + " ms\n";
+	if (report.mergeMilliseconds > 0)
+		summary += "Merge: " + std::to_string(report.mergeMilliseconds) + " ms\n";
 
 	if (ImGui::Button("Copy", ImVec2(120.0f, 0.0f)))
 		ImGui::SetClipboardText(summary.c_str());

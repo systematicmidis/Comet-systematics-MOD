@@ -22,28 +22,10 @@ namespace
 	// Ceiling for multiplied values: a googol times a few thousand must saturate, not overflow.
 	constexpr double MAX_PLOT_VALUE = 1.0e300;
 
-	// The zoom spring, in log10 space, used when the axis is *shrinking* (a peak has scrolled off the
-	// left edge and the scale can come back down). The stiffness/damping pair is roughly critically
-	// damped (damping ~ 2 * sqrt(stiffness)), so the scale settles without overshooting, and the
-	// speed cap limits how fast the axis can move no matter how big the jump - the zoom starts
-	// gently and speeds up, but never whooshes.
-	constexpr double ZOOM_IN_STIFFNESS = 30.0;    // log10 units / s^2 per decade of error
-	constexpr double ZOOM_IN_DAMPING = 11.0;      // log10 units / s
-	constexpr double ZOOM_IN_MAX_SPEED = 2.0;     // decades per second
-
-	// Zooming *out* (the axis has to grow to fit a new peak) is a timed glide rather than a spring:
-	// the axis takes a deliberate span of seconds to open up, and a taller graph takes longer. The
-	// bounds of that span are configurable (graph.zoomOutMinSeconds/zoomOutMaxSeconds); the duration
-	// is measured from the peak, so it stays bounded no matter how many decades the multiplier has
-	// stacked up.
-	//
-	// How many e-folds of the gap to fall before calling it settled. exp(-3) is ~95%, so the visible
-	// motion finishes close to the nominal number of seconds.
-	constexpr double ZOOM_OUT_DECAYS = 3.0;
-
-	// How long a zoom-out from this peak should take, in seconds. Height is read in decades (digits),
-	// so a graph that reaches a few tens is quick while one that reaches hundreds of thousands gets
-	// the full glide. The half-second-per-decade slope is then clamped into the configured range.
+	// How long the axis holds its current scale before stepping back down once a peak has scrolled
+	// off the left edge. Height is read in decades (digits), so a graph that reaches a few tens is
+	// quick while one that reaches hundreds of thousands waits the full span. The
+	// half-second-per-decade slope is then clamped into the configured range.
 	double ZoomOutSeconds(double peak, double minSeconds, double maxSeconds)
 	{
 		const double decades = std::log10(std::max(peak, 1.0));
@@ -114,8 +96,8 @@ void GraphOverlayRenderer::Render(float heightOffset)
 		signature += graph.separate ? "|s1" : "|s0";
 		signature += "|" + std::to_string(multiplier.melodyNotes);
 		signature += "|" + std::to_string(multiplier.npsPolyBoostThreshold);
-		for (uint16_t track : multiplier.unmultipliedTracks)
-			signature += "," + std::to_string(track);
+		for (const MIDIPlayerConfig::TrackWeight& entry : multiplier.trackWeights)
+			signature += "," + std::to_string(entry.track) + ":" + std::to_string(entry.weight);
 		signature += "|seq" + std::to_string((unsigned long long)(uintptr_t)app->GetRendererSequence());
 		// The counter/graph source can differ from the rendered MIDI (a .CJCMCG chart); a change
 		// there invalidates the history just like loading a different MIDI does.
@@ -125,8 +107,8 @@ void GraphOverlayRenderer::Render(float heightOffset)
 		{
 			sampleSignature = signature;
 			samples.clear();
-			axisZoom[0] = AxisZoom{};
-			axisZoom[1] = AxisZoom{};
+			axisScale[0] = AxisScale{};
+			axisScale[1] = AxisScale{};
 		}
 	}
 
@@ -157,15 +139,7 @@ void GraphOverlayRenderer::Render(float heightOffset)
 	const float panelY = heightOffset;
 
 	// The numbers use the same font as the note counter, as requested.
-	ImFont* fontToUse = nullptr;
-	for (const auto& f : app->GetFontList()->GetFonts())
-	{
-		if (f.path == config->overlayInfo.selectedFontPath)
-		{
-			fontToUse = f.font;
-			break;
-		}
-	}
+	ImFont* fontToUse = app->GetFontList()->FindFont(config->overlayInfo.selectedFontPath);
 
 	const float textScale = std::max(0.05f, config->overlayInfo.scale);
 
@@ -240,62 +214,68 @@ void GraphOverlayRenderer::DrawPlot(ImDrawList* draw, ImVec2 origin, ImFont* fon
 
 	peak = std::max(peak, 1.0);
 
-	// Frame time drives the easing, so the motion looks identical at any refresh rate. Clamped so a
-	// hitch (or the very first frame) can't make the axis leap.
+	// A round ceiling split into equal, round steps. The axis only ever sits on one of these
+	// values, so its numbers stay put and tick over once per scale change instead of drifting on
+	// every frame - and the label gutter, which used to resize with the text, holds still too.
+	const int maxIntervals = 5;
+	const double targetStep = std::max(1.0, NiceStep(peak / maxIntervals));
+	const double targetCeiling = std::max(targetStep, std::ceil(peak / targetStep) * targetStep);
+	const int targetIntervals = std::max(1, (int)std::llround(targetCeiling / targetStep));
+
+	// Clamped so a hitch (or the very first frame) can't skip the hold.
 	const double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 1.0 / 1000.0, 0.1);
 
-	const int intervals = 5;
-
-	// The round ceiling this plot is heading for, based on the instantaneous peak.
-	const double stepFor = NiceStep(peak / intervals);
-	const double target = std::max(stepFor, std::ceil(peak / stepFor) * stepFor);
-
-	// Move the plotted ceiling toward the round target in log10 space. Zooming *out* (the axis has to
-	// grow to fit a new peak) rides a timed exponential over the configured min-max span, scaled by
-	// how tall the graph got, so a big spike doesn't whiplash the scale. Zooming *in* (the axis shrinks
-	// back as a peak scrolls off) starts at rest and gently accelerates, capped so it can't whoosh.
-	// Working in log space keeps the pacing even whether the scale is 2 or 2e20.
-	AxisZoom& zoom = axisZoom[axisSlot];
-	const double logTarget = std::log10(std::max(target, 1.0));
-
-	if (!zoom.initialised)
+	AxisScale& scale = axisScale[axisSlot];
+	if (!scale.initialised)
 	{
-		zoom.value = std::max(target, 1.0);
-		zoom.velocity = 0.0;
-		zoom.initialised = true;
+		scale.ceiling = targetCeiling;
+		scale.step = targetStep;
+		scale.intervals = targetIntervals;
+		scale.initialised = true;
+	}
+	else if (targetCeiling > scale.ceiling)
+	{
+		// A new peak has to fit, so grow at once rather than letting the line run off the top.
+		scale.ceiling = targetCeiling;
+		scale.step = targetStep;
+		scale.intervals = targetIntervals;
+		scale.holdSeconds = 0.0;
+	}
+	else if (targetCeiling < scale.ceiling)
+	{
+		// A peak scrolled off the left edge. Hold the current scale for a moment first so the axis
+		// doesn't flicker around a peak, then drop straight to the round ceiling the remaining
+		// samples need.
+		scale.holdSeconds += dt;
+		const double zoomOutMin = std::max(0.05, (double)config->graph.zoomOutMinSeconds);
+		const double zoomOutMax = std::max(zoomOutMin, (double)config->graph.zoomOutMaxSeconds);
+		if (scale.holdSeconds >= ZoomOutSeconds(peak, zoomOutMin, zoomOutMax))
+		{
+			scale.ceiling = targetCeiling;
+			scale.step = targetStep;
+			scale.intervals = targetIntervals;
+			scale.holdSeconds = 0.0;
+		}
 	}
 	else
 	{
-		const double logValue = std::log10(std::max(zoom.value, 1.0));
-
-		if (logTarget > logValue)
-		{
-			// Zoom out. The time constant is fixed by the peak, so the gap closes over roughly
-			// ZoomOutSeconds(); because it is exponential it starts at its fastest and eases into
-			// place, and the residual velocity is dropped so a later zoom-in starts from rest.
-			const double zoomOutMin = std::max(0.05, (double)config->graph.zoomOutMinSeconds);
-			const double zoomOutMax = std::max(zoomOutMin, (double)config->graph.zoomOutMaxSeconds);
-			const double tau = ZoomOutSeconds(peak, zoomOutMin, zoomOutMax) / ZOOM_OUT_DECAYS;
-			const double blend = 1.0 - std::exp(-dt / tau);
-			zoom.value = std::pow(10.0, std::clamp(logValue + (logTarget - logValue) * blend, 0.0, 300.0));
-			zoom.velocity = 0.0;
-		}
-		else
-		{
-			const double accel = ZOOM_IN_STIFFNESS * (logTarget - logValue) - ZOOM_IN_DAMPING * zoom.velocity;
-			zoom.velocity = std::clamp(zoom.velocity + accel * dt, -ZOOM_IN_MAX_SPEED, ZOOM_IN_MAX_SPEED);
-			zoom.value = std::pow(10.0, std::clamp(logValue + zoom.velocity * dt, 0.0, 300.0));
-		}
+		scale.holdSeconds = 0.0;
 	}
 
-	// The drawn ceiling follows the eased value, and the labels are picked to fill it.
-	const double yTop = std::max(zoom.value, 1.0);
-	const double step = NiceStep(yTop / intervals);
+	const double yTop = std::max(scale.ceiling, 1.0);
 
-	// The widest label decides the left gutter the numbers live in.
+	// The widest label decides the left gutter the numbers live in. While the axis holds a scale
+	// these labels are fixed, so the gutter - and with it the plot area - no longer shifts as the
+	// numbers change width.
 	float gutter = 0.0f;
-	for (int i = 0; i <= intervals; ++i)
-		gutter = std::max(gutter, ImGui::CalcTextSize(FormatAxisValue(step * i).c_str()).x * textScale);
+	for (int i = 0; i <= scale.intervals; ++i)
+	{
+		const std::string label = FormatAxisValue(scale.step * i);
+		gutter = std::max(gutter, font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str()).x);
+	}
+	// A little breathing room on the left: a glyph can overhang its measured advance by a few
+	// pixels, which clipped the widest label against the panel edge.
+	gutter += 10.0f * textScale;
 
 	const float pad = 6.0f * textScale;
 	const float plotLeft = left + gutter + pad * 2.0f;
@@ -318,17 +298,14 @@ void GraphOverlayRenderer::DrawPlot(ImDrawList* draw, ImVec2 origin, ImFont* fon
 	};
 
 	// --- grid and numbers ---
-	for (int i = 0; i <= intervals; ++i)
+	for (int i = 0; i <= scale.intervals; ++i)
 	{
-		const double value = step * i;
-		if (value > yTop * 1.0001)
-			break;
-
+		const double value = scale.step * i;
 		const float y = yFor(value);
 		draw->AddLine(ImVec2(plotLeft, y), ImVec2(plotRight, y), gridColor, 1.0f);
 
 		const std::string label = FormatAxisValue(value);
-		const float labelWidth = ImGui::CalcTextSize(label.c_str()).x * textScale;
+		const float labelWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str()).x;
 		draw->AddText(font, fontSize, ImVec2(left + gutter - labelWidth + pad, y - fontSize * 0.5f),
 			textColor, label.c_str());
 	}

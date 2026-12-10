@@ -7,6 +7,14 @@
 #include <sstream>
 #include <iostream>
 
+#include "Debug/Logger.h"
+
+namespace
+{
+	// REFACTOR: one caller per translation unit; Debug/Logger.h stays out of pch.h by design.
+	static inline Logger::LogCaller logger = Logger::GetCaller("BASSMIDI");
+}
+
 static WAVEFORMATEX waveFormatStatic = WAVEFORMATEX{};
 static int fontCount = 0;
 static BASS_MIDI_FONTEX* fontArray = (BASS_MIDI_FONTEX*)malloc(sizeof(BASS_MIDI_FONTEX));
@@ -20,8 +28,12 @@ void BASSMIDI::InitBASS(WAVEFORMATEX format)
 
 	if (!BASS_Init(-1, waveFormatStatic.nSamplesPerSec, 0, NULL, NULL))
 	{
-		int err = BASS_ErrorGetCode();
-		std::cout << "BASS_Init Failed! Error code: " << err << std::endl;
+		// REFACTOR: routed through the logger so the sample rate and error code are both captured.
+		logger.Error("BASS_Init(-1, {} Hz) failed (code {})", waveFormatStatic.nSamplesPerSec, BASS_ErrorGetCode());
+	}
+	else
+	{
+		logger.Info("BASS initialized ({} Hz)", waveFormatStatic.nSamplesPerSec);
 	}
 }
 
@@ -37,7 +49,9 @@ BASSMIDI::BASSMIDI(int voices, bool nofx = true)
 
 	if (streamHandle == -1)
 	{
-		int err = BASS_ErrorGetCode();
+		// REFACTOR: the dialog is kept for the user, but the code is logged so the failure is
+		// diagnosable from a log file alone.
+		logger.Error("BASS_MIDI_StreamCreate failed (code {}) - the prerendered engine will produce no audio", BASS_ErrorGetCode());
 		MessageBoxW(NULL, L"BASSMIDI Handle failed to load!\0", L"Error\0", MB_ICONERROR);
 	}
 
@@ -84,6 +98,7 @@ void BASSMIDI::LoadSoundfonts(const std::vector<std::wstring>& paths)
 	fontCount = (int)paths.size();
 	BASS_MIDI_FONTEX* fonts = (BASS_MIDI_FONTEX*)malloc(fontCount * sizeof(BASS_MIDI_FONTEX));
 
+	int loaded = 0;
 	for (int i = 0; i < fontCount; i++)
 	{
 		// we load the fonts in reverse order so that the last font in the list has the highest priority
@@ -100,18 +115,28 @@ void BASSMIDI::LoadSoundfonts(const std::vector<std::wstring>& paths)
 			fonts[i].dbanklsb = 0;
 
 			BASS_MIDI_FontLoad(font, -1, -1);
+			++loaded;
 		}
 		else
 		{
-			std::stringstream err;
-			err << "Soudfont failed to load! Err Code: " << BASS_ErrorGetCode() << "\0";
-			std::cout << err.str().c_str() << std::endl;
+			// REFACTOR: soundfont load failures were stdout-only; they now carry the index and code.
+			logger.Error("Soundfont failed to load (index {}, code {})", i, BASS_ErrorGetCode());
 			fonts[i].font = 0;
 		}
 	}
 
 	fontArray = fonts;
 	sfLock.unlock();
+
+	if (loaded == 0)
+	{
+		// REFACTOR: "no usable soundfont at all" used to be completely silent.
+		logger.Warn("No soundfont could be loaded ({} requested) - playback will be silent", paths.size());
+	}
+	else
+	{
+		logger.Info("Loaded {} soundfont(s) of {} requested", loaded, paths.size());
+	}
 }
 
 bool BASSMIDI::WriteBass(int buflen, unsigned long* progress)

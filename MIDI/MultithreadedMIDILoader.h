@@ -64,6 +64,11 @@ private:
 	std::unique_ptr<MIDISequence> Assemble(std::vector<ParsedTrack>& parsedTrackResults,
 		uint16_t declaredTracks, uint16_t resolution, bool timeBasedLoading);
 
+	// Folds tracks with identical notes that differ only in their name (or another meta event)
+	// into one counted repeat. Only used when the note set cannot be materialised anyway, so an
+	// ordinary file never merges two real tracks. Returns the notes still stored.
+	uint64_t MergeNoteIdenticalTracks(std::vector<ParsedTrack>& tracks);
+
 	std::string file;
 	std::string preferredArchiveEntry;
 	std::shared_ptr<InputStream> is;
@@ -78,6 +83,9 @@ private:
 	// Progress of the decompression phase, read by the loading dialog's bar.
 	std::atomic<uint64_t> archiveDone{ 0 };
 	std::atomic<uint64_t> archiveTotal{ 0 };
+
+	// Time spent decompressing this load, so the report can separate decoding from parsing.
+	long long decodeMs = 0;
 
 	std::unique_ptr<MIDISequence> seq;
 
