@@ -1,8 +1,7 @@
 #pragma once
 
-#include <vector>
 #include <string>
-#include <filesystem>
+#include <vector>
 
 struct ImFont;
 struct ImFontAtlas;
@@ -16,77 +15,42 @@ struct FontEntry
 	ImFont* font = nullptr;
 };
 
-// True when two font paths name the same file. The comparison tolerates different separators,
-// relative vs absolute paths and, on Windows, letter case, so a font chosen through the settings
-// dropdown keeps matching after the path has been written to and read back from config.yml.
-bool FontPathsMatch(const std::string& a, const std::string& b);
-
 class FontList
 {
 public:
 	FontList();
+
+	// Rebuilds the list from assets/fonts. Fonts that were already loaded keep their
+	// atlas entry, so refreshing does not reset the one the counter uses.
 	void ReloadList();
+
+	// Returns true when a font was added to or removed from assets/fonts since the
+	// last scan. The settings page calls this while it is open so a newly copied font
+	// appears without restarting Comet.
+	bool Refresh();
+
 	void ValidateFontList();
 
-	const FontEntry& GetCurrentFont() const
-	{
-		if (fonts.empty() || currentFont >= fonts.size())
-		{
-			return defaultFontEntry;
-		}
-		return fonts[currentFont];
-	}
-
-	void SetFont(size_t fontIdx)
-	{
-		currentFont = fontIdx;
-		if (currentFont >= fonts.size() && !fonts.empty())
-			currentFont = fonts.size() - 1;
-	}
-
-	size_t GetCurrentFontID() const { return currentFont; }
 	std::vector<FontEntry>& GetFonts() { return fonts; }
 
-	// The entry for a selected font path, or null when the list has no match. The path comparison
-	// is normalized (see FontPathsMatch), so it does not depend on separators or path form.
-	const FontEntry* FindFont(const std::string& path) const
-	{
-		if (path.empty()) return nullptr;
+	// Finds a loaded font by path; null when that font isn't loaded.
+	ImFont* FindFont(const std::string& path);
 
-		for (const FontEntry& entry : fonts)
-		{
-			if (FontPathsMatch(entry.path, path))
-				return &entry;
-		}
-
-		return nullptr;
-	}
-
-	// The loaded font for a selected path, or null when it is not in the list or failed to load.
-	// The result is cached because this is called every frame by the overlays and banner.
-	ImFont* GetFontForPath(const std::string& path) const
-	{
-		if (cachedFontValid && cachedFontPath == path)
-			return cachedFont;
-
-		const FontEntry* entry = FindFont(path);
-		cachedFontPath = path;
-		cachedFont = entry != nullptr ? entry->font : nullptr;
-		cachedFontValid = true;
-		return cachedFont;
-	}
-
-	// must be called before ImGui builds its font atlas (typically during early startup)
-	void RegisterFontsIntoAtlas(ImFontAtlas* atlas, float defaultFontSize = 18.0f);
+	// Must be called before ImGui builds its font atlas (typically during early startup).
+	void RegisterFontsIntoAtlas(ImFontAtlas* atlas, float defaultFontSize);
 
 private:
 	std::vector<FontEntry> fonts{};
+	std::vector<std::string> knownPaths{};
+	ImFontAtlas* atlas = nullptr;
+	float defaultFontSize = 18.0f;
 	size_t currentFont = 0;
 	FontEntry defaultFontEntry{};
 
-	mutable std::string cachedFontPath{};
-	mutable ImFont* cachedFont = nullptr;
-	mutable bool cachedFontValid = false;
-
 	void CreateDefaultFontsFolder(bool makeFolder = true);
+	std::vector<std::string> ScanFontPaths();
+
+	// Adds one font to the atlas, plus its CJK fallback. Returns null while the atlas
+	// is locked (a backend without dynamic textures) or when the file can't load.
+	ImFont* LoadFont(ImFontAtlas* atlas, float defaultFontSize, const std::string& path);
 };

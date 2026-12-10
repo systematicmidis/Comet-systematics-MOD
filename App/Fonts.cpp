@@ -1,84 +1,90 @@
+#include "imgui.h"
 #include "Fonts.h"
 #include "../Inter.hpp"
 #include "../FiraCode.hpp"
-#include <cstdlib>
+#include <fstream>
+#include <iostream>
 #include <filesystem>
-
-namespace
-{
-	// Locale text needs scripts the embedded Inter font does not cover. The Windows fonts are
-	// already installed on every target machine, so merge them instead of adding ~180 MB of
-	// bundled CJK fonts to the release. ImGui's dynamic atlas only rasterizes glyphs that are used.
-	void MergeSystemFallbackFonts(ImGuiIO& io, float size)
-	{
-#ifdef _WIN32
-		std::filesystem::path fontDir;
-		if (const char* windir = std::getenv("WINDIR"))
-			fontDir = std::filesystem::path(windir) / "Fonts";
-		else
-			fontDir = "C:/Windows/Fonts";
-
-		struct FallbackFont
-		{
-			const char* file;
-			ImU32 faceIndex;
-		};
-
-		const FallbackFont fallbacks[] = {
-			{ "segoeui.ttf", 0 },  // Greek, Cyrillic and broad Latin coverage
-			{ "tahoma.ttf", 0 },   // Arabic
-			{ "YuGothM.ttc", 0 },  // Japanese
-			{ "msyh.ttc", 0 },     // Simplified/traditional Chinese
-			{ "malgun.ttf", 0 },   // Korean
-			{ "Nirmala.ttc", 0 }   // Devanagari (Hindi)
-		};
-
-		for (const FallbackFont& fallback : fallbacks)
-		{
-			const std::filesystem::path path = fontDir / fallback.file;
-			std::error_code ec;
-			if (!std::filesystem::exists(path, ec) || ec) continue;
-
-			ImFontConfig cfg;
-			cfg.MergeMode = true;
-			cfg.FontNo = fallback.faceIndex;
-			cfg.PixelSnapH = true;
-			cfg.OversampleH = 1;
-			cfg.OversampleV = 1;
-			io.Fonts->AddFontFromFileTTF(path.string().c_str(), size, &cfg);
-		}
-#endif
-	}
-}
 
 ImFont* Fonts::DefaultFont = nullptr;
 ImFont* Fonts::MonoFont = nullptr;
-ImFont* Fonts::UMPCardFont = nullptr;
+std::vector<std::vector<char>> Fonts::i18nData;
+
+namespace
+{
+	namespace fs = std::filesystem;
+}
+
+// TODO: monospace i18n fonts too
+bool Fonts::LoadI18nData(const std::string& path)
+{
+	bool success = false;
+	
+	for (auto& f : fs::directory_iterator(path))
+	{
+		const fs::path& path = f.path();
+		if (!path.stem().string().starts_with("i18n.")) continue;
+		success = true;
+
+		std::ifstream f(path, std::ios::binary | std::ios::ate);
+		if (!f)
+		{
+			success = false;
+			continue;
+		}
+		std::streamsize size = f.tellg();
+		f.seekg(0);
+
+		std::vector<char> i18n((size_t)size);
+		if (!(bool)f.read(i18n.data(), size))
+		{
+			success = false;
+			continue;
+		}
+
+		i18nData.push_back(std::move(i18n));
+	}
+
+	return success;
+}
+
+void Fonts::MergeI18nFonts(float size)
+{
+	if (i18nData.empty()) return;
+	ImGuiIO& io = ImGui::GetIO();
+
+	ImFontConfig cfg;
+	cfg.MergeMode = true;
+	cfg.FontDataOwnedByAtlas = false;  // CJKData outlives the atlas
+	cfg.PixelSnapH = true;
+	cfg.OversampleH = 1;
+	cfg.OversampleV = 1;
+
+	for (std::vector<char>& data : i18nData)
+	{
+#if IMGUI_VERSION_NUM < 19200
+		io.Fonts->AddFontFromMemoryTTF(data.data(), (int)data.size(), size, &cfg,
+			io.Fonts->GetGlyphRangesJapanese());
+#else
+		io.Fonts->AddFontFromMemoryTTF(data.data(), (int)data.size(), size, &cfg);
+#endif
+	}
+}
 
 void Fonts::LoadFonts()
 {
 	ImGuiIO& io = ImGui::GetIO();
 
+	if (!LoadI18nData("./assets/fonts"))
+		std::cout << "One or more localization fonts failed to load. You may see some characters rendered incorrectly.\n";
+
 	ImFontConfig cfg;
 	cfg.FontDataOwnedByAtlas = false;
+
 	DefaultFont = io.Fonts->AddFontFromMemoryTTF((void*)Inter_18pt_Regular_ttf_data, Inter_18pt_Regular_ttf_size, 18.0f, &cfg);
-	MergeSystemFallbackFonts(io, 18.0f);
+	MergeI18nFonts(18.0f);
 	io.FontDefault = DefaultFont;
+
 	MonoFont = io.Fonts->AddFontFromMemoryTTF((void*)FiraCode_Regular_ttf_data, FiraCode_Regular_ttf_size, 18.0f, &cfg);
-
-#ifdef _WIN32
-	// UMP's card is set in Comic Sans. Use the copy that ships with Windows rather than bundling a
-	// font, and keep the default app font as a fallback on systems without it.
-	std::filesystem::path comicPath;
-	if (const char* windir = std::getenv("WINDIR"))
-		comicPath = std::filesystem::path(windir) / "Fonts" / "comic.ttf";
-	else
-		comicPath = "C:/Windows/Fonts/comic.ttf";
-
-	if (std::filesystem::exists(comicPath))
-		UMPCardFont = io.Fonts->AddFontFromFileTTF(comicPath.string().c_str(), 18.0f);
-#endif
-
-	if (UMPCardFont == nullptr)
-		UMPCardFont = DefaultFont;
+	MergeI18nFonts(18.0f);
 }

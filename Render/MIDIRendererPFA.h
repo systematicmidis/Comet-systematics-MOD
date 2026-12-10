@@ -3,9 +3,14 @@
 /* Mimicks how PFA(viz) does the rendering, ensuring a 1:1 replica (at least visually). */
 #include "MIDI/MIDIDefs.h"
 #include "Renderer/AbstractMIDIRenderer.h"
-#include "RenderEngine/Buffers.h"
-#include "RenderEngine/Shaders.h"
 #include "Renderer/NoteCuller.h"
+
+class ShaderProgram;
+class Buffer;
+class VertexArray;
+
+struct __GLsync;
+typedef struct __GLsync* GLsync;
 
 #define NOTES_MAX_BATCHES 131072
 
@@ -67,9 +72,11 @@ class NoteCuller;
 class MIDIRendererPFA : public AbstractMIDIRenderer
 {
 public:
-	MIDIRendererPFA(MIDIApp* app) : AbstractMIDIRenderer(app) {}
+	MIDIRendererPFA(MIDIApp* app);
+	~MIDIRendererPFA() override;
+
 	void Initialize() override;
-	void LoadSequence(std::shared_ptr<MIDISequence> sequence) override;
+	void LoadSequence(MIDISequence* sequence) override;
 	void Render(double deltaTime) override;
 	void RenderSettings() override;
 	void ResetSettings() override
@@ -109,7 +116,13 @@ private:
 	bool supportsCompute = false;
 
 	std::unique_ptr<ShaderProgram> notesComputeProgram;
-	GLuint rawNotesSSBO = 0;
+	// testing ring buffers (may allocate more memory!)
+	static constexpr size_t SSBO_RING_SIZE = 4;
+
+	GLuint rawNotesSSBO[SSBO_RING_SIZE]{};
+	GLsync fences[SSBO_RING_SIZE]{};
+	size_t currentBuffer = 0;
+
 	GLuint outputNotesSSBO = 0;
 #pragma endregion
 
@@ -132,13 +145,11 @@ private:
 #pragma endregion
 
 	bool noteXTableDirty = true;
-	std::array<float, MIDI_KEYS> noteXTable{};
-	std::array<KeyState, MIDI_KEYS> keyStates{};
+	std::array<float, RENDER_MIDI_KEYS> noteXTable{};
+	std::array<KeyState, RENDER_MIDI_KEYS> keyStates{};
 
 	double lastTime = 0.0f;
 	std::array<size_t, MIDI_KEYS> startBlockIDs{};
-
-	std::array<uint8_t, MIDI_KEYS> kbIDs;
 
 	void UpdateGlobals();
 	void GenNoteXTable();
@@ -153,6 +164,7 @@ private:
 	void RenderImmediateRects();
 
 	void RenderNotes();
+	size_t AcquireNoteBuffer();
 	void UploadNoteBuffer(size_t count);
 
 	void SetBarColor(ImVec4 color);

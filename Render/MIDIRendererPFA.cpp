@@ -1,3 +1,5 @@
+#include "RenderEngine/Buffers.h"
+#include "RenderEngine/Shaders.h"
 #include "MIDIRendererPFA.h"
 #include "Utils.h"
 #include "App/MIDIApp.h"
@@ -5,43 +7,20 @@
 #include "MIDI/TempoMap.h"
 #include "Render/RenderView.h"
 #include "App/Dialog/DialogMacros.h"
+#include "Config/ConfigUtils.h"
+#include "App/UI/Layout/ForumLayout.h"
 
-#define NUM_WHITE_KEYS 75
-
-void RenderColor::SetColor(uint32_t color, float dark, float veryDark)
+namespace
 {
-	origBgr = color;
-	primary = color;
+	using namespace Config;
+	using namespace Comet::UI::Layout;
 
-	uint32_t a_mask = color & 0xFF000000u;
+	static const float SharpRatio = 0.65f;
+	static const float KBPercent = 0.25f;
+	static const float KeyRatio = 0.1775f;
 
-	uint32_t r = (color >> 16u) & 0xFFu;
-	uint32_t g = (color >> 8u) & 0xFFu;
-	uint32_t b = color & 0xFFu;
-
-	// Convert the float multipliers to 8.8 fixed-point format (scale by 256)
-	// This reduces 6 floating point multiplies down to 2
-	uint32_t i_dark = static_cast<uint32_t>(dark * 256.0f);
-	uint32_t i_veryDark = static_cast<uint32_t>(veryDark * 256.0f);
-
-	uint32_t dr = std::min((r * i_dark) >> 8, 255u);
-	uint32_t dg = std::min((g * i_dark) >> 8, 255u);
-	uint32_t db = std::min((b * i_dark) >> 8, 255u);
-
-	uint32_t vdr = std::min((r * i_veryDark) >> 8, 255u);
-	uint32_t vdg = std::min((g * i_veryDark) >> 8, 255u);
-	uint32_t vdb = std::min((b * i_veryDark) >> 8, 255u);
-
-	this->dark = a_mask | (dr << 16) | (dg << 8) | db;
-	this->veryDark = a_mask | (vdr << 16) | (vdg << 8) | vdb;
-}
-
-static const float SharpRatio = 0.65f;
-static const float KBPercent = 0.25f;
-static const float KeyRatio = 0.1775f;
-
-#pragma region Shader code
-static const char* rectVert = R"(#version 330 core
+#pragma region Shaders
+	static const char* rectVert = R"(#version 330 core
 layout (location = 0) in vec2 aPos;
 layout (location = 1) in uint aColor;
 
@@ -63,7 +42,7 @@ void main()
 	color = vColor;
 })";
 
-static const char* rectFrag = R"(#version 330 core
+	static const char* rectFrag = R"(#version 330 core
 in vec3 color;
 
 out vec4 fragColor;
@@ -73,7 +52,7 @@ void main()
 	fragColor = vec4(color, 1.0);
 })";
 
-static const char* notesVert = R"(#version 330 core
+	static const char* notesVert = R"(#version 330 core
 layout (location = 0) in vec2 aPos; // normalized 0-1
 layout (location = 1) in float nX; // screen pixel number, not normalized
 layout (location = 2) in float nY;
@@ -110,7 +89,7 @@ void main()
 	uv = aPos;
 })";
 
-static const char* notesFrag = R"(#version 330 core
+	static const char* notesFrag = R"(#version 330 core
 in vec2 uv;
 in vec2 position;
 in vec3 color;
@@ -130,33 +109,38 @@ void main()
 	fragColor = vec4(noteColor, 1.0);
 })";
 
-static const char* notesCompute = R"(#version 430 core
+	static const std::string notesCompute = std::format(R"(#version 430 core
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
-struct GPUInputNote {
+struct GPUInputNote
+{{
     uint tick;
     uint gate;
     uint key;
     uint color;
-};
+}};
 
-struct RenderPFANote {
+struct RenderPFANote
+{{
     float x;
     float y;
     float cx;
     float cy;
     uint meta;
-};
+}};
 
-layout(std430, binding = 0) readonly buffer InputNotes {
+layout(std430, binding = 0) readonly buffer InputNotes
+{{
     GPUInputNote inputs[];
-};
+}};
 
-layout(std430, binding = 1) writeonly buffer OutputNotes {
+layout(std430, binding = 1) writeonly buffer OutputNotes
+{{
     RenderPFANote outputs[];
-};
+}};
 
-uniform float currentTime;
+uniform uint tickOrigin;
+uniform float currentTickOffset;
 uniform float viewRegion;
 uniform float notesX;
 uniform float notesY;
@@ -164,48 +148,50 @@ uniform float notesCY;
 uniform float whiteCX;
 uniform bool isTimeBased;
 uniform float timeMultiplier;
-uniform float noteXTable[128];
-uniform bool blackKeys[128];
+uniform float noteXTable[{0}];
 uniform float sharpRatio;
 uniform bool roundedNoteLengths;
 
 void main()
-{
+{{
     uint id = gl_GlobalInvocationID.x;
     if (id >= inputs.length()) return;
 
     GPUInputNote note = inputs[id];
 
-    double noteStart = double(note.tick);
-    double noteEnd = double(note.tick + note.gate);
+    float relativeTick;
+	if (note.tick >= tickOrigin)
+		relativeTick = float(note.tick - tickOrigin);
+	else
+		relativeTick = -float(tickOrigin - note.tick);
 
-    if (isTimeBased) {
-        noteStart *= timeMultiplier;
-        noteEnd *= timeMultiplier;
-    }
+	float timeScale = isTimeBased ? timeMultiplier : 1.0;
+	float noteStartOffset = (relativeTick - currentTickOffset) * timeScale;
+	float noteEndOffset = noteStartOffset + float(note.gate) * timeScale;
 
-    // Skip notes outside visible timeframe
-    if (noteEnd <= currentTime || noteStart > currentTime + viewRegion) {
-        // Mark invalid by zeroing scale so vertex shader discards
-        outputs[id].cy = 0.0;
-        return;
-    }
+	if (noteEndOffset <= 0.0 || noteStartOffset > viewRegion)
+	{{
+		outputs[id].cy = 0.0;
+		return;
+	}}
 
     float invViewRegion = 1.0 / viewRegion;
-    float yDistStart = float((noteStart - currentTime) * invViewRegion) * notesCY;
-    float yDistEnd   = float((noteEnd - currentTime) * invViewRegion) * notesCY;
+    float yDistStart = noteStartOffset * invViewRegion * notesCY;
+    float yDistEnd   = noteEndOffset * invViewRegion * notesCY;
 
     float noteBottom = notesY + notesCY - yDistStart;
     float noteTop    = notesY + notesCY - yDistEnd;
     float noteCY     = noteBottom - noteTop;
 
 	if (roundedNoteLengths)
-	{
-		noteTop = round(noteTop);
-		noteCY = round(noteCY);
-	}
+	{{
+		noteBottom = roundEven(noteBottom);
+		noteCY = roundEven(noteCY);
+		noteTop = noteBottom - noteCY;
+	}}
 
-    bool isBlack = blackKeys[note.key];
+    uint k12 = note.key % 12u;
+	bool isBlack = (k12 == 1u || k12 == 3u || k12 == 6u || k12 == 8u || k12 == 10u);
     float cx = isBlack ? (whiteCX * sharpRatio) : whiteCX;
     float x = noteXTable[note.key];
 
@@ -214,8 +200,40 @@ void main()
     outputs[id].cx = cx;
     outputs[id].cy = noteCY;
     outputs[id].meta = note.color;
-})";
+}})", MIDI_KEYS);
 #pragma endregion
+}
+
+void RenderColor::SetColor(uint32_t color, float dark, float veryDark)
+{
+	origBgr = color;
+	primary = color;
+
+	uint32_t a_mask = color & 0xFF000000u;
+
+	uint32_t r = (color >> 16u) & 0xFFu;
+	uint32_t g = (color >> 8u) & 0xFFu;
+	uint32_t b = color & 0xFFu;
+
+	// Convert the float multipliers to 8.8 fixed-point format (scale by 256)
+	// This reduces 6 floating point multiplies down to 2
+	uint32_t i_dark = static_cast<uint32_t>(dark * 256.0f);
+	uint32_t i_veryDark = static_cast<uint32_t>(veryDark * 256.0f);
+
+	uint32_t dr = std::min((r * i_dark) >> 8, 255u);
+	uint32_t dg = std::min((g * i_dark) >> 8, 255u);
+	uint32_t db = std::min((b * i_dark) >> 8, 255u);
+
+	uint32_t vdr = std::min((r * i_veryDark) >> 8, 255u);
+	uint32_t vdg = std::min((g * i_veryDark) >> 8, 255u);
+	uint32_t vdb = std::min((b * i_veryDark) >> 8, 255u);
+
+	this->dark = a_mask | (dr << 16) | (dg << 8) | db;
+	this->veryDark = a_mask | (vdr << 16) | (vdg << 8) | vdb;
+}
+
+MIDIRendererPFA::MIDIRendererPFA(MIDIApp* app) : AbstractMIDIRenderer(app) {}
+MIDIRendererPFA::~MIDIRendererPFA() = default;
 
 void MIDIRendererPFA::PushRect(float x, float y, float cx, float cy, uint32_t color)
 {
@@ -336,16 +354,14 @@ void MIDIRendererPFA::Initialize()
 
 	if (supportsCompute)
 	{
-		notesComputeProgram = ShaderProgram::CreateCompute(notesCompute);
-		if (!notesComputeProgram)
-		{
-			supportsCompute = false;
-			std::cout << "Compute shader unavailable; using the CPU note path." << std::endl;
-		}
+		notesComputeProgram = ShaderProgram::CreateCompute(notesCompute.c_str());
 
-		glGenBuffers(1, &rawNotesSSBO);
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, rawNotesSSBO);
-		glBufferData(GL_SHADER_STORAGE_BUFFER, NOTE_BUFFER_SIZE * sizeof(GPUInputPFANote), nullptr, GL_DYNAMIC_DRAW);
+		glGenBuffers(SSBO_RING_SIZE, rawNotesSSBO);
+		for (size_t i = 0; i < SSBO_RING_SIZE; i++)
+		{
+			glBindBuffer(GL_SHADER_STORAGE_BUFFER, rawNotesSSBO[i]);
+			glBufferData(GL_SHADER_STORAGE_BUFFER,NOTE_BUFFER_SIZE * sizeof(GPUInputPFANote), nullptr, GL_STREAM_DRAW);
+		}
 
 		// black magic: tell compute shader to output DIRECTLY into Notes IBO
 		outputNotesSSBO = notesIBO->GetID();
@@ -359,38 +375,14 @@ void MIDIRendererPFA::Initialize()
 	SetBarColor(config->render.GetBarColor());
 	kbWhite.SetColor(0x00FFFFFF, 0.8, 0.6);
 	kbSharp.SetColor(0x00404040, 0.5, 0.0);
-
-	std::vector<uint8_t> blackIDs;
-	blackIDs.reserve(53);
-	std::vector<uint8_t> whiteIDs;
-	whiteIDs.reserve(75);
-
-	uint8_t keyID = 0;
-	for (int key = 0; key < MIDI_KEYS; key++)
-	{
-		bool black = blackArr[key];
-		if (black) blackIDs.push_back(key);
-		else whiteIDs.push_back(key);
-	}
-
-	int i = 0;
-	for (auto& white : whiteIDs)
-	{
-		kbIDs[i++] = white;
-	}
-	for (auto& black : blackIDs)
-	{
-		kbIDs[i++] = black;
-	}
 }
 
-void MIDIRendererPFA::LoadSequence(std::shared_ptr<MIDISequence> sequence)
+// Must be called after setting the key index data.
+void MIDIRendererPFA::LoadSequence(MIDISequence* sequence)
 {
 	if (seq != sequence) AbstractMIDIRenderer::UnloadSequence();
 	AbstractMIDIRenderer::LoadSequence(sequence);
-
 	colors.LoadColors();
-	seq = sequence;
 
 	for (auto& id : startBlockIDs)
 		id = 0;
@@ -451,15 +443,10 @@ void MIDIRendererPFA::GenNoteXTable()
 		notesComputeProgram->SetFloat("notesCY", notesCY);
 		notesComputeProgram->SetFloat("whiteCX", whiteCX);
 		notesComputeProgram->SetFloat("sharpRatio", SharpRatio);
-		// The compute shader only receives real MIDI keys; the 256-key display range
-		// above 127 is drawn by the CPU keyboard path and never has notes.
-		for (int k = 0; k < 128; k++)
+		for (int k = 0; k < MIDI_KEYS; k++)
 		{
 			std::string xName = "noteXTable[" + std::to_string(k) + "]";
 			notesComputeProgram->SetFloat(xName.c_str(), noteXTable[k]);
-
-			std::string bName = "blackKeys[" + std::to_string(k) + "]";
-			notesComputeProgram->SetInt(bName.c_str(), blackArr[k] ? 1 : 0);
 		}
 	}
 
@@ -630,7 +617,7 @@ void MIDIRendererPFA::RenderKeyboard()
 	float keyGap1 = keyGap - std::floor(keyGap / 2.0f + 0.5f);
 
 	int startRender = (blackArr[keyFirst] ? keyFirst - 1 : keyFirst);
-	int endRender = (blackArr[keyLast] && keyLast + 1 < MIDI_KEYS ? keyLast + 1 : keyLast);
+	int endRender = (blackArr[keyLast] ? keyLast + 1 : keyLast);
 
 	float startX = (blackArr[keyFirst] ? whiteCX * (SharpRatio / 2.0f - 1.0f) : 0.0f);
 	float sharpCY = topCY * 0.67f;
@@ -820,21 +807,8 @@ void MIDIRendererPFA::RenderImmediateRects()
 
 void MIDIRendererPFA::RenderNotes()
 {
-	if (!seq) return;
-	std::vector<NoteSequence>& notes = seq->mergedNotes;
-	if (notes.empty()) return;
-	auto* renderView = app->GetRenderView();
-	if (!renderView) return;
-
-	size_t notesToRender = 0;
-	double playbackSeconds = app->GetTimer()->Elapsed();
-
-	TempoMap* tempoMap = seq->GetTempoMap();
-	long time = tempoMap->SecsToTicksFromMap(seq->resolution, playbackSeconds);
-	double bpm = tempoMap->GetBPMAtTick(time);
-	noteCounterInfo->tick.value = time >= 0 ? time : 0;
-	noteCounterInfo->timeSeconds.value = playbackSeconds;
-	noteCounterInfo->bpm.value = bpm;
+	NoteFrame f;
+	if (!BeginNoteFrame(f)) return;
 
 	ShaderBind shader(*notesProgram);
 	notesProgram->SetFloat("deflate", std::clamp(std::round(whiteCX * 0.15f / 2.0f), 1.0f, 3.0f));
@@ -847,281 +821,136 @@ void MIDIRendererPFA::RenderNotes()
 	BufferBind iboBind(*notesIBO);
 	if (notesIBO) notesIBO->Bind();
 
-	size_t noteID = 0;
-	size_t notesPassed = 0;
-	size_t polyphony = 0;
-	size_t batchCount = 0;
-
-	const double accTime = isTimeBased ? playbackSeconds : time;
-	const double viewRegion = isTimeBased ? (double)renderView->viewTicks / 1000 : (double)renderView->viewTicks;
-	const double invViewRegion = 1.0 / viewRegion;
-	const double invTimeMultiplier = 1.0 / (double)TIME_BASED_MULTIPLIER;
-
-	double targetTick = isTimeBased ? (accTime * TIME_BASED_MULTIPLIER) : accTime;
-
-	MIDIPlayerConfig* config = app->GetConfig();
-	auto keyFirst = config->render.GetKeyFirst();
-	auto keyLast = config->render.GetKeyLast();
-
-	int startRender = (blackArr[keyFirst] ? keyFirst - 1 : keyFirst);
-	int endRender = (blackArr[keyLast] && keyLast + 1 < MIDI_KEYS ? keyLast + 1 : keyLast);
-
 	if (supportsCompute)
 	{
 		ShaderBind computeBind(*notesComputeProgram);
-		notesComputeProgram->SetFloat("currentTime", accTime);
-		notesComputeProgram->SetFloat("viewRegion", viewRegion);
+		const double originDouble = std::clamp(std::floor(f.nowTicks), 0.0, (double)UINT32_MAX);
+		notesComputeProgram->SetUInt("tickOrigin", (uint32_t)originDouble);
+		notesComputeProgram->SetFloat("currentTickOffset", (float)(f.nowTicks - originDouble));
+		notesComputeProgram->SetFloat("viewRegion", f.viewRegion);
 		notesComputeProgram->SetFloat("notesX", notesX);
 		notesComputeProgram->SetFloat("notesY", notesY);
 		notesComputeProgram->SetFloat("notesCY", notesCY);
 		notesComputeProgram->SetFloat("whiteCX", whiteCX);
 		notesComputeProgram->SetInt("isTimeBased", isTimeBased ? 1 : 0);
-		notesComputeProgram->SetFloat("timeMultiplier", invTimeMultiplier);
+		notesComputeProgram->SetFloat("timeMultiplier", f.invTimeMultiplier);
 		notesComputeProgram->SetInt("roundedNoteLengths", settings.roundedNoteLengths);
 	}
 
-	for (uint8_t id : kbIDs)
-	{
-		uint16_t lastTrack = 0;
-		uint8_t lastChannel = 0;
-		uint32_t lastTick = 0;
-		uint32_t lastGate = 0;
-		uint32_t lastNote = 0;
-
-		const NoteSequence& notesNote = notes[id];
-		const std::vector<NoteBlock>& blocks = seq->noteBlocks[id];
-		if (blocks.empty()) continue;
-
-#pragma region Note block culling
-
-		size_t& blockIndex = startBlockIDs[id];
-		size_t noteBegin = blockIndex * NOTE_BLOCK_SIZE;
-
-		if (lastTime < time)
+	CollectNotes(f,
+		{ .noteAreaPx = notesCY, .yBase = notesY + notesCY, .pixelSnap = settings.roundedNoteLengths },
+		[&](uint8_t id, uint16_t track, uint8_t channel)
 		{
-			while (blockIndex < blocks.size() && blocks[blockIndex].maxBound <= targetTick)
-			{
-				++blockIndex;
-			}
-		}
-		else if (lastTime > time)
+			keyStates[id].color.SetColor(colors.GetColor(track, channel));
+			keyStates[id].pressed = true;
+		});
+
+	size_t noteID = 0, batchCount = 0;
+	ForEachNote(f, [&](const NoteRef& n)
 		{
-			while (blockIndex > 0 && blocks[blockIndex - 1].maxBound > targetTick)
+			if (supportsCompute)
+				gpuInputNotes[noteID++] = { n.tick, n.gate, n.id, colors.GetColor(n.track, n.channel) };
+			else
 			{
-				--blockIndex;
-			}
-		}
-
-		noteBegin = std::min(notesNote.Size(), blockIndex * NOTE_BLOCK_SIZE);
-		notesPassed += noteBegin;
-
-#pragma endregion
-
-		bool isBlack = blackArr[id];
-
-		float cx = whiteCX;
-		float x = noteXTable[id];
-
-		if (isBlack)
-		{
-			cx *= SharpRatio;
-		}
-
-		// actually render each note
-		size_t numNotes = notesNote.Size();
-
-		size_t i = noteBegin;
-
-		while (i < numNotes)
-		{
-			const size_t blockIndex = i / NOTE_BLOCK_SIZE;
-			const size_t blockEnd = std::min(numNotes, (blockIndex + 1) * NOTE_BLOCK_SIZE);
-
-			const NoteBlock& currBlock = blocks[blockIndex];
-			double blockMin = currBlock.minBound;
-			double blockMax = currBlock.maxBound;
-
-			if (isTimeBased)
-			{
-				blockMin *= invTimeMultiplier;
-				blockMax *= invTimeMultiplier;
-			}
-
-			if (blockMax <= accTime)
-			{
-				notesPassed += blockEnd - i;
-				i = blockEnd;
-				continue;
-			}
-
-			if (blockMin > accTime + viewRegion) break;
-
-			bool beyondView = false;
-
-			for (; i < blockEnd; ++i)
-			{
-				uint32_t nTick = notesNote.tick[i];
-				uint32_t nGate = notesNote.gate[i];
-				uint8_t nNote = notesNote.GetKey(i);
-				uint16_t nTrack = notesNote.GetTrack(i);
-				uint8_t nChannel = notesNote.GetChannel(i);
-
-				double noteStart = (double)nTick;
-				double noteEnd = (double)(nTick + nGate);
-
-				if (isTimeBased)
-				{
-					noteStart *= invTimeMultiplier;
-					noteEnd *= invTimeMultiplier;
-				}
-
-				// don't render any more notes
-				if (noteStart > accTime + viewRegion)
-				{
-					beyondView = true;
-					break;
-				}
-
-				if (noteEnd <= accTime)
-				{
-					notesPassed++;
-					continue;
-				}
-
-				if (noteStart <= accTime)
-				{
-					keyStates[id].color.SetColor(colors.GetColor(nTrack, nChannel));
-					keyStates[id].pressed = true;
-
-					notesPassed++;
-					polyphony++;
-				}
-
-				// note is outside bounds, so don't bother rendering this column's notes
-				if (id < startRender || id > endRender)
-				{
-					beyondView = true;
-					break;
-				}
-
-				// skip rendering this note if it's basically the same one lol
-				if (lastNote &&
-					nTick == lastTick &&
-					nNote == lastNote &&
-					nChannel == lastChannel &&
-					nTrack == lastTrack &&
-					nGate == lastGate)
-				{
-					continue;
-				}
-
-				lastTick = nTick;
-				lastNote = nNote;
-				lastChannel = nChannel;
-				lastTrack = nTrack;
-				lastGate = nGate;
-
-				float yDistStart = (float)((noteStart - accTime) * invViewRegion) * notesCY;
-				float yDistEnd = (float)((noteEnd - accTime) * invViewRegion) * notesCY;
-
-				float noteBottom = notesY + notesCY - yDistStart;
-				float noteTop = notesY + notesCY - yDistEnd;
+				float noteBottom = notesY + notesCY - (float)(n.yStart * notesCY);
+				float noteTop = notesY + notesCY - (float)(n.yEnd * notesCY);
 				float noteCY = noteBottom - noteTop;
-
 				if (settings.roundedNoteLengths)
 				{
-					noteTop = std::round(noteTop);
-					noteCY = std::round(noteCY);
+					noteBottom = (float)Utils::RoundEven(noteBottom);
+					noteCY = (float)Utils::RoundEven(noteCY);
+					noteTop = noteBottom - noteCY;
 				}
-
-				const uint32_t noteColor = colors.GetColor(nTrack, nChannel);
-
-				if (supportsCompute)
-				{
-					gpuInputNotes[noteID++] = { nTick, nGate, nNote, noteColor };
-				}
-				else
-				{
-					renderNotes[noteID++] = {
-						x,
-						noteTop,
-						cx,
-						noteCY,
-						noteColor
-					};
-				}
-
-				if (noteID >= NOTE_BUFFER_SIZE)
-				{
-					UploadNoteBuffer(NOTE_BUFFER_SIZE);
-					batchCount++;
-					if (batchCount >= NOTES_MAX_BATCHES)
-					{
-						glFlush();
-						batchCount = 0;
-					}
-					noteID = 0;
-				}
-				notesToRender++;
+				renderNotes[noteID++] = { noteXTable[n.id], noteTop,
+					n.isBlack ? whiteCX * SharpRatio : whiteCX, noteCY,
+					colors.GetColor(n.track, n.channel) };
 			}
 
-			if (beyondView) break;
-		}
-	}
+			if (noteID >= NOTE_BUFFER_SIZE)
+			{
+				UploadNoteBuffer(NOTE_BUFFER_SIZE);
+				if (++batchCount >= NOTES_MAX_BATCHES) { glFlush(); batchCount = 0; }
+				noteID = 0;
+			}
+		});
 
-	if (noteID != 0)
+	if (noteID != 0) UploadNoteBuffer(noteID);
+	EndNoteFrame(f);
+
+	lastTime = f.tick;
+}
+
+// cycles through all buffers and returns the first one that's free
+size_t MIDIRendererPFA::AcquireNoteBuffer()
+{
+	for (size_t i = 0; i < SSBO_RING_SIZE; ++i)
 	{
-		UploadNoteBuffer(noteID);
-		batchCount++;
-	}
+		const size_t index = (currentBuffer + i) % SSBO_RING_SIZE;
 
-	noteCounterInfo->notesPassed.value = static_cast<uint64_t>(notesPassed);
-	noteCounterInfo->polyphony.value = static_cast<uint64_t>(polyphony);
-
-	if (!noteCounterInfo->npsHistory.empty() && playbackSeconds < noteCounterInfo->npsHistory.back().timeSeconds)
-	{
-		noteCounterInfo->npsHistory.clear();
-	}
-
-	noteCounterInfo->npsHistory.push_back({ playbackSeconds, static_cast<uint64_t>(notesPassed) });
-	while (!noteCounterInfo->npsHistory.empty() &&
-		(playbackSeconds - noteCounterInfo->npsHistory.front().timeSeconds) > 1.0)
-	{
-		noteCounterInfo->npsHistory.pop_front();
-	}
-
-	if (!noteCounterInfo->npsHistory.empty())
-	{
-		uint64_t notesOneSecondAgo = noteCounterInfo->npsHistory.front().totalNotes;
-		uint64_t currentNotes = static_cast<uint64_t>(notesPassed);
-
-		if (currentNotes >= notesOneSecondAgo)
+		if (!fences[index])
 		{
-			noteCounterInfo->notesPerSecond.value = currentNotes - notesOneSecondAgo;
+			currentBuffer = index;
+			return index;
 		}
-		else
+
+		GLenum result = glClientWaitSync(fences[index], 0, 0);
+
+		// this buffer is free
+		if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED)
 		{
-			noteCounterInfo->notesPerSecond.value = 0;
+			glDeleteSync(fences[index]);
+			fences[index] = nullptr;
+			currentBuffer = index;
+			return index;
 		}
-	}
-	else
-	{
-		noteCounterInfo->notesPerSecond.value = 0;
+
+		if (result == GL_WAIT_FAILED)
+		{
+			// don't reuse a buffer whose synchronization status couldn't be determined
+			continue;
+		}
 	}
 
-	lastTime = time;
+	// all buffers are busy. wait for the next candidate.
+	const size_t index = currentBuffer;
+
+	GLenum result;
+
+	// poll for 1 ms
+	do
+	{
+		result = glClientWaitSync(fences[index], GL_SYNC_FLUSH_COMMANDS_BIT, 1'000'000ULL);
+	} while (result == GL_TIMEOUT_EXPIRED);
+
+	// one buffer has been freed, use that one
+	if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED)
+	{
+		glDeleteSync(fences[index]);
+		fences[index] = nullptr;
+		currentBuffer = index;
+		return index;
+	}
+
+	// unexpected synchronization failure (wtf)
+	return SIZE_MAX;
 }
 
 void MIDIRendererPFA::UploadNoteBuffer(size_t count)
 {
 	if (!notesIBO) return;
 
+	size_t freeBuffer = 0;
 	if (supportsCompute)
 	{
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, rawNotesSSBO);
+		freeBuffer = AcquireNoteBuffer();
+		if (freeBuffer == SIZE_MAX) return;
+
+		glBindBuffer(GL_SHADER_STORAGE_BUFFER, rawNotesSSBO[freeBuffer]);
+		// try orphaning
+		glBufferData(GL_SHADER_STORAGE_BUFFER, NOTE_BUFFER_SIZE * sizeof(GPUInputPFANote), nullptr, GL_STREAM_DRAW);
 		glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, count * sizeof(GPUInputPFANote), gpuInputNotes.data());
 	
-		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, rawNotesSSBO);
+		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, rawNotesSSBO[freeBuffer]);
 		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, outputNotesSSBO);
 
 		notesComputeProgram->Bind();
@@ -1149,43 +978,52 @@ void MIDIRendererPFA::UploadNoteBuffer(size_t count)
 		nullptr,
 		count
 	);
+
+	if (supportsCompute)
+	{
+		fences[freeBuffer] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		currentBuffer = (freeBuffer + 1) % SSBO_RING_SIZE;
+	}
 }
 
 void MIDIRendererPFA::RenderSettings()
 {
 	MIDIPlayerConfig* config = app->GetConfig();
 
-	BEGIN_SECTION("##pfaSettings")
 	{
-		SETUP_SECTION;
+		ForumLayout layout("##pfaSettings");
 
-		SECTION_ENTRY(SECTION_LABEL("Show Middle C Square"), {
-			ImGui::Checkbox("##middleCSquare", &settings.showMiddleCSquare);
-		});
-
-		SECTION_ENTRY(SECTION_LABEL("Show lines"), {
-			ImGui::Checkbox("##showLines", &settings.showLines);
-		});
-
-		SECTION_ENTRY(
-			TABLE_LABEL_TOOLTIP("Rounded note lengths",
-			"In the original PFA renderer, notes that were visually too short were invisible due to rounded note lengths. This option replicates that behaviour."),
-		{
-			ImGui::Checkbox("##roundedNoteLengths", &settings.roundedNoteLengths);
-		});
-
-		SECTION_ENTRY(SECTION_LABEL("Bar color"), {
-			ImVec4 barColor = config->render.GetBarColor();
-			float barColorV[3]{ barColor.x, barColor.y, barColor.z };
-			if (ImGui::ColorEdit3("##barColor", barColorV))
+		layout.AddField("##middleCSquare", "Show Middle C Square",
+			[&]()
 			{
-				ImVec4 newBarColor(barColorV[0], barColorV[1], barColorV[2], 1.0);
-				SetBarColor(newBarColor);
-				config->render.SetBarColor(barColorV[0], barColorV[1], barColorV[2]);
-			}
-		});
+				ImGui::Checkbox("", &settings.showMiddleCSquare);
+			});
 
-		END_SECTION;
+		layout.AddField("##showLines", "Show lines",
+			[&]()
+			{
+				ImGui::Checkbox("", &settings.showLines);
+			});
+
+		layout.AddFieldWithTooltip("##pixelSnap", "Pixel-snapped notes",
+			"In the original PFA renderer, notes that were visually too short were invisible due to rounded note lengths. This option replicates that behaviour.",
+			[&]()
+			{
+				ImGui::Checkbox("", &settings.roundedNoteLengths);
+			});
+
+		layout.AddField("##barColor", "Bar color",
+			[&]()
+			{
+				ImVec4 barColor = config->render.GetBarColor();
+				float barColorV[3]{ barColor.x, barColor.y, barColor.z };
+				if (ImGui::ColorEdit3("", barColorV))
+				{
+					ImVec4 newBarColor(barColorV[0], barColorV[1], barColorV[2], 1.0);
+					SetBarColor(newBarColor);
+					config->render.SetBarColor(barColorV[0], barColorV[1], barColorV[2]);
+				}
+			});
 	}
 
 	AbstractMIDIRenderer::RenderSettings();
@@ -1225,7 +1063,7 @@ void MIDIRendererPFA::LoadSettings(const YAML::Node& node)
 {
 	if (!node) return;
 
-	LOAD_VAL(node, "middleC", settings.showMiddleCSquare);
-	LOAD_VAL(node, "showLines", settings.showLines);
-	LOAD_VAL(node, "roundedNotes", settings.roundedNoteLengths);
+	LoadValue(node, "middleC", settings.showMiddleCSquare);
+	LoadValue(node, "showLines", settings.showLines);
+	LoadValue(node, "roundedNotes", settings.roundedNoteLengths);
 }

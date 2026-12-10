@@ -168,8 +168,8 @@ void UpdateDialog::DrawContent()
 			ImGui::TextWrapped("%s", result.detail.c_str());
 		}
 
-		// Shown either way: the release's prebuilt exe or a build of this branch is useful even
-		// when this copy is already the newest version.
+		// Shown either way: the release's prebuilt build is useful even when this copy is
+		// already the newest version.
 		DrawBuildSection();
 	}
 
@@ -187,6 +187,6 @@ void UpdateDialog::DrawContent()
 	ImGui::EndDisabled();
 
 	ImGui::SameLine();
-	if (ImGui::Button("Close", ImVec2(120, 0)))
+	if (ImGui::Button(TRANSLATE("dialog.close").c_str(), ImVec2(120, 0)))
 		Close();
 }

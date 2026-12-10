@@ -43,11 +43,11 @@ public:
 	void Initialize() override;
 	void Destroy() override;
 
-	void Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer) override;
+	void Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer) override;
 	void Stop() override;
 	void Reset() override { Stop(); }
-	void Mute() override {}
-	void Unmute() override {}
+	void Mute() override;
+	void Unmute() override;
 	bool IsPlaying() override { return threadWorking.load(); }
 
 	void RenderSettings() override;
@@ -65,6 +65,8 @@ private:
 	std::thread generatorThread;
 	std::thread playerThread;
 
+	std::atomic_bool muted = false;
+
 	// ---- generator -> player ring buffer (single producer, single consumer) ----
 	struct SchedEvent
 	{
@@ -73,7 +75,9 @@ private:
 		uint32_t epoch = 0;      // which (re)sync this event belongs to
 	};
 
-	static constexpr size_t RING_SIZE = size_t(1) << 16;
+	// Bigger ring buffer: 1,048,576 events, but cheap in memory (16 MB). Dense sections can
+	// queue far more than the old 65,536 without blocking the generator.
+	static constexpr size_t RING_SIZE = size_t(1) << 20;
 	static constexpr size_t RING_MASK = RING_SIZE - 1;
 
 	std::vector<SchedEvent> ring;
@@ -92,7 +96,7 @@ private:
 	std::mutex spaceMutex;                     // generator sleeps here
 	std::condition_variable spaceCV;
 
-	void GeneratorLoop(std::shared_ptr<MIDISequence> seq);
+	void GeneratorLoop(MIDISequence* seq);
 	void PlayerLoop(std::shared_ptr<MIDITimer> timer);
 	void MAESTRO_CALL OnLog(void* user, uint32_t level, const char* message);
 };

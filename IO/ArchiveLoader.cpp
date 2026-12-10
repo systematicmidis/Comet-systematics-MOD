@@ -1,4 +1,5 @@
 #include "ArchiveLoader.h"
+#include "../Utils.h"
 
 #include <algorithm>
 #include <cctype>
@@ -870,6 +871,14 @@ namespace
 		return buffer;
 	}
 
+	// The dialogs and the drop callback hand every path over as UTF-8, so turning a path
+	// back into text must not fall back to the ANSI codepage (that throws on kanji).
+	std::string Utf8FromPath(const std::filesystem::path& path)
+	{
+		const auto u8 = path.u8string();
+		return std::string(u8.begin(), u8.end());
+	}
+
 	// Finds the other files of a split archive: song.7z.001, song.part1.rar, or song.rar plus
 	// song.r00... The user may have picked any volume, so the scan walks back to the first one.
 	VolumeSet FindVolumeSet(const std::filesystem::path& path)
@@ -878,7 +887,7 @@ namespace
 		set.files.push_back(path);
 
 		const std::filesystem::path directory = path.parent_path();
-		const std::string name = path.filename().string();
+		const std::string name = Utf8FromPath(path.filename());
 		std::string lower = name;
 		for (char& c : lower) c = (char)std::tolower((unsigned char)c);
 
@@ -914,7 +923,7 @@ namespace
 			if (start > 0)
 			{
 				const size_t width = suffix.size();
-				collect([&](int i) { return directory / (stem + "." + PaddedNumber(i, width)); }, start);
+				collect([&](int i) { return directory / Utils::PathFromUtf8(stem + "." + PaddedNumber(i, width)); }, start);
 			}
 		}
 		else
@@ -936,7 +945,7 @@ namespace
 					if (start > 0)
 					{
 						collect([&](int i) {
-							return directory / (name.substr(0, part) + ".part" + PaddedNumber(i, width) + tail);
+							return directory / Utils::PathFromUtf8(name.substr(0, part) + ".part" + PaddedNumber(i, width) + tail);
 						}, start);
 					}
 				}
@@ -948,7 +957,7 @@ namespace
 				&& std::isdigit((unsigned char)name[name.size() - 2])
 				&& std::isdigit((unsigned char)name[name.size() - 1]))
 			{
-				const std::filesystem::path base = directory / (name.substr(0, name.size() - 4) + ".rar");
+				const std::filesystem::path base = directory / Utils::PathFromUtf8(name.substr(0, name.size() - 4) + ".rar");
 				if (exists(base))
 				{
 					set.files.clear();
@@ -956,7 +965,7 @@ namespace
 					for (int i = 0; ; i++)
 					{
 						const std::filesystem::path candidate = directory
-							/ (name.substr(0, name.size() - 4) + ".r" + PaddedNumber(i, 2));
+							/ Utils::PathFromUtf8(name.substr(0, name.size() - 4) + ".r" + PaddedNumber(i, 2));
 						if (!exists(candidate)) break;
 						set.files.push_back(candidate);
 					}
@@ -965,7 +974,7 @@ namespace
 			else if (lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".rar") == 0)
 			{
 				const std::filesystem::path second = directory
-					/ (name.substr(0, name.size() - 4) + ".r00");
+					/ Utils::PathFromUtf8(name.substr(0, name.size() - 4) + ".r00");
 				if (exists(second))
 				{
 					set.files.clear();
@@ -973,7 +982,7 @@ namespace
 					for (int i = 0; ; i++)
 					{
 						const std::filesystem::path candidate = directory
-							/ (name.substr(0, name.size() - 4) + ".r" + PaddedNumber(i, 2));
+							/ Utils::PathFromUtf8(name.substr(0, name.size() - 4) + ".r" + PaddedNumber(i, 2));
 						if (!exists(candidate)) break;
 						set.files.push_back(candidate);
 					}
@@ -1312,7 +1321,7 @@ void ArchiveLoader::SetRiskyFastDedupe(bool on)
 
 bool ArchiveLoader::IsArchive(const std::filesystem::path& path)
 {
-	const std::string name = path.filename().string();
+	const std::string name = Utf8FromPath(path.filename());
 	if (IsArchiveExtension(name)) return true;
 
 	// A later volume of a split archive has no signature of its own, so probe the first file.

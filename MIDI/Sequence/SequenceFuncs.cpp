@@ -1,88 +1,137 @@
 #include "SequenceFuncs.h"
-
-#include <algorithm>
-#include <atomic>
-#include <thread>
 #include <array>
 #include <vector>
-#include <numeric>
 
-NoteSequence SequenceFuncs::FlattenSequence(std::vector<NoteSequence>&& tracks)
+NoteSequence SequenceFuncs::FlattenSequence(
+    std::vector<NoteSequence>&& tracks, size_t* outProcessed)
 {
+    if (outProcessed) *outProcessed = 0;
     if (tracks.empty()) return {};
     if (tracks.size() == 1) return std::move(tracks[0]);
 
     size_t totalSize = 0;
-    for (const auto& track : tracks)
-        totalSize += track.Size();
+    for (const auto& t : tracks) totalSize += t.Size();
 
     NoteSequence result;
     if (totalSize == 0) return result;
-    result.Reserve(totalSize);
+    result.Resize(totalSize);
 
-    struct TrackHead
-    {
-        size_t elementIdx;
-        uint32_t trackIdx;
-        uint32_t tick;
+    struct Head { uint64_t key; size_t idx; }; // key = tick<<32 | trackIdx
+    auto makeKey = [](uint32_t tick, uint32_t t) {
+        return (uint64_t(tick) << 32) | t;
+        };
 
-        bool operator<(const TrackHead& other) const
-        {
-            if (tick != other.tick)
-                return tick > other.tick;
-            return trackIdx > other.trackIdx;
-        }
-    };
-
-    std::vector<TrackHead> heap;
+    std::vector<Head> heap;
     heap.reserve(tracks.size());
-
-    for (size_t i = 0; i < tracks.size(); i++)
-    {
+    for (uint32_t i = 0; i < tracks.size(); i++)
         if (!tracks[i].Empty())
-        {
-            heap.push_back({ 0, static_cast<uint32_t>(i), tracks[i].tick[0] });
+            heap.push_back({ makeKey(tracks[i].tick[0], i), 0 });
+
+    auto siftDown = [&](size_t i) {
+        const size_t n = heap.size();
+        Head h = heap[i];
+        for (;;) {
+            size_t c = 2 * i + 1;
+            if (c >= n) break;
+            if (c + 1 < n && heap[c + 1].key < heap[c].key) ++c;
+            if (heap[c].key >= h.key) break;
+            heap[i] = heap[c];
+            i = c;
         }
-    }
+        heap[i] = h;
+        };
 
-    std::make_heap(heap.begin(), heap.end());
+    for (size_t i = heap.size() / 2; i-- > 0;) siftDown(i);
 
+    size_t dst = 0;
     while (!heap.empty())
     {
-        std::pop_heap(heap.begin(), heap.end());
-        TrackHead& head = heap.back();
+        const uint32_t t = uint32_t(heap[0].key & 0xFFFFFFFFu);
+        auto& src = tracks[t];
+        const size_t n = src.Size();
+        size_t i = heap[0].idx;
 
-        auto& src = tracks[head.trackIdx];
-        size_t idx = head.elementIdx;
+        // Runner-up key: everything from this track below it can be bulk-copied
+        uint64_t limit = UINT64_MAX;
+        if (heap.size() > 1) limit = heap[1].key;
+        if (heap.size() > 2 && heap[2].key < limit) limit = heap[2].key;
 
-        result.Emplace(
-            src.GetTrack(idx),
-            src.GetChannel(idx),
-            src.tick[idx],
-            src.GetKey(idx),
-            src.gate[idx],
-            src.GetVelocity(idx)
-        );
+        size_t j = i + 1;
+        while (j < n && makeKey(src.tick[j], t) < limit) ++j;
 
-        head.elementIdx++;
-        if (head.elementIdx < src.Size())
+        const size_t len = j - i;
+        if (len == 1)
         {
-            head.tick = src.tick[head.elementIdx];
-            std::push_heap(heap.begin(), heap.end());
+            result.tick[dst] = src.tick[i];
+            result.gate[dst] = src.gate[i];
+            result.packed[dst] = src.packed[i];
         }
         else
         {
+            std::copy_n(src.tick.data() + i, len, result.tick.data() + dst);
+            std::copy_n(src.gate.data() + i, len, result.gate.data() + dst);
+            std::copy_n(src.packed.data() + i, len, result.packed.data() + dst);
+        }
+        dst += len;
+        if (outProcessed) (*outProcessed) += len;
+        i = j;
+
+        if (i < n)
+        {
+            heap[0].key = makeKey(src.tick[i], t);
+            heap[0].idx = i;
+        }
+        else
+        {
+            // free this track's memory as soon as it's exhausted
+            src = NoteSequence{};
+            heap[0] = heap.back();
             heap.pop_back();
         }
+        if (!heap.empty()) siftDown(0);
     }
 
+    tracks.clear();
     return result;
 }
 
-std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::vector<NoteSequence>& tracks, uint32_t maxTickHint, size_t* deduplicatedNotes)
+std::array<NoteSequence, MIDI_KEYS> SequenceFuncs::DistributeNotes(NoteSequence&& notes, size_t* outNotesProcessed)
 {
-    std::vector<NoteSequence> result(MIDI_KEYS);
-    if (deduplicatedNotes) *deduplicatedNotes = 0;
+    if (outNotesProcessed) (*outNotesProcessed) = 0;
+
+    std::array<NoteSequence, MIDI_KEYS> result{};
+    const size_t numNotes = notes.Size();
+
+    size_t counts[MIDI_KEYS]{};
+    size_t offsets[MIDI_KEYS]{};
+
+    for (size_t n = 0; n < numNotes; n++)
+        counts[notes.GetKey(n)]++;
+
+    for (size_t n = 0; n < MIDI_KEYS; n++)
+        result[n].Resize(counts[n]);
+
+    for (size_t i = 0; i < numNotes; ++i)
+    {
+        const uint8_t key = notes.GetKey(i);
+        const size_t dst = offsets[key]++;
+
+        result[key].tick[dst] = notes.tick[i];
+        result[key].gate[dst] = notes.gate[i];
+        result[key].packed[dst] = notes.packed[i];
+
+        if (outNotesProcessed) (*outNotesProcessed)++;
+    }
+
+    notes.Clear();
+    return result;
+}
+
+std::array<NoteSequence, MIDI_KEYS> SequenceFuncs::WindowedMergeAndDistribute(
+    const std::vector<NoteSequence>& tracks, std::atomic<size_t>* outNotesProcessed)
+{
+	if (outNotesProcessed) (*outNotesProcessed) = 0;
+    std::array<NoteSequence, MIDI_KEYS> result{};
     if (tracks.empty()) return result;
 
     size_t totalNotes = 0;
@@ -97,13 +146,9 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
         ? 1
         : std::min<size_t>(MIDI_KEYS, hardwareThreads);
 
-    // One track is already in tick order, so splitting it by key keeps that order. Going through
-    // a merge here would allocate a full staging array for nothing; real black MIDIs are often a
-    // single huge track, which made that copy the largest allocation in the load.
     if (tracks.size() == 1)
     {
         const NoteSequence& only = tracks[0];
-
         size_t counts[MIDI_KEYS]{};
         for (size_t i = 0; i < only.Size(); i++)
             counts[only.GetKey(i)]++;
@@ -122,67 +167,32 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
             result[key].packed[pos] = only.packed[i];
         }
 
-        std::atomic<size_t> removed{ 0 };
-        auto dedupeOne = [&](size_t key)
-            {
-                removed.fetch_add(DeduplicateNotes(result[key]), std::memory_order_relaxed);
-            };
+        // outside the hot loop lol, need max performance!!
+		if (outNotesProcessed) (*outNotesProcessed) = only.Size();
 
-        if (workerCount <= 1)
-        {
-            for (size_t key = 0; key < MIDI_KEYS; key++) dedupeOne(key);
-        }
-        else
-        {
-            std::atomic<size_t> nextKey{ 0 };
-            std::vector<std::thread> workers;
-            workers.reserve(workerCount);
-            for (size_t i = 0; i < workerCount; i++)
-            {
-                workers.emplace_back([&]()
-                    {
-                        size_t key;
-                        while ((key = nextKey.fetch_add(1, std::memory_order_relaxed)) < MIDI_KEYS)
-                            dedupeOne(key);
-                    });
-            }
-            for (auto& worker : workers)
-                if (worker.joinable()) worker.join();
-        }
-
-        if (deduplicatedNotes) *deduplicatedNotes = removed.load(std::memory_order_relaxed);
         return result;
     }
 
-    // The loader already knows the sequence length, which bounds every note tick, so it can skip
-    // this whole pass; standalone callers pass 0 and get the scan.
-    uint32_t maxTick = maxTickHint;
-    if (maxTick == 0)
+    uint32_t maxTick = 0;
+    for (const NoteSequence& track : tracks)
     {
-        for (const NoteSequence& track : tracks)
+        for (size_t i = 0; i < track.Size(); i++)
         {
-            for (size_t i = 0; i < track.Size(); i++)
-            {
-                if (track.tick[i] > maxTick) maxTick = track.tick[i];
-            }
+            if (track.tick[i] > maxTick) maxTick = track.tick[i];
         }
     }
 
-    // Split the timeline into windows. Notes from different tracks overlap across the whole file,
-    // so a window is small enough to sort cheaply while still being an independent task.
+    // split timeline into windows, as notes from different tracks may overlap across the whole file
     constexpr size_t MIN_WINDOWS = 64;
     const uint64_t tickSpan = (uint64_t)maxTick + 1;
     size_t windowCount = MIN_WINDOWS;
-    while (windowCount < (1u << 14) && tickSpan / windowCount > (4u << 20))
+    while (windowCount < (1u << 14) && tickSpan / windowCount >(4u << 20))
         windowCount *= 2;
 
     const uint64_t windowTicks = std::max<uint64_t>(1,
         (tickSpan + windowCount - 1) / windowCount);
     const size_t bucketCount = (size_t)MIDI_KEYS * windowCount;
 
-    // Count per worker first, then reduce. That removes the two serial passes over every note:
-    // the workers also scatter into disjoint slices in track order, so the result is identical
-    // to a single stable pass.
     const size_t scatterWorkers = std::min<size_t>(workerCount, tracks.size());
     std::vector<std::vector<uint32_t>> localCounts(
         scatterWorkers, std::vector<uint32_t>(bucketCount, 0));
@@ -240,8 +250,8 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
 
         result[key].Resize(running);
     }
-
-    // Each worker writes its own slice of every bucket, in track order.
+    
+    // each worker sequentially writes its own slice of every bucket
     std::vector<std::vector<size_t>> cursors(scatterWorkers, std::vector<size_t>(bucketCount, 0));
     for (size_t bucket = 0; bucket < bucketCount; bucket++)
     {
@@ -253,11 +263,18 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
         }
     }
 
+	// thread-local counters to avoid atomic contention in hot loops
+    std::vector<size_t> threadLocalProgress(workerCount, 0);
+
     auto scatterNotes = [&](size_t worker)
         {
             const size_t begin = tracks.size() * worker / scatterWorkers;
             const size_t end = tracks.size() * (worker + 1) / scatterWorkers;
             auto& cursor = cursors[worker];
+
+			size_t localProgress = threadLocalProgress[worker];
+			constexpr size_t PROGRESS_UPDATE_INTERVAL = 256;
+            size_t batchCounter = 0;
 
             for (size_t t = begin; t < end; t++)
             {
@@ -270,8 +287,18 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
                     result[track.GetKey(i)].tick[pos] = track.tick[i];
                     result[track.GetKey(i)].gate[pos] = track.gate[i];
                     result[track.GetKey(i)].packed[pos] = track.packed[i];
+                    
+                    localProgress++;
+                    if ((++batchCounter) >= PROGRESS_UPDATE_INTERVAL && outNotesProcessed)
+                    {
+						outNotesProcessed->fetch_add(batchCounter, std::memory_order_relaxed);
+                        batchCounter = 0;
+					}
                 }
             }
+
+            if (batchCounter > 0 && outNotesProcessed)
+				outNotesProcessed->fetch_add(batchCounter, std::memory_order_relaxed);
         };
 
     if (scatterWorkers <= 1)
@@ -288,9 +315,9 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
             if (worker.joinable()) worker.join();
     }
 
-    // Sort each window by tick with a local histogram. The bins cover only this window's tick
-    // range, so they stay cache-resident even though the whole file spans a million ticks.
     std::atomic<size_t> nextBucket{ 0 };
+	std::vector<size_t> sortProgress(workerCount, 0);
+
     auto sortWorker = [&]()
         {
             std::vector<uint32_t> histogram;
@@ -298,18 +325,47 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
             std::vector<uint32_t> tmpGate;
             std::vector<uint32_t> tmpPacked;
 
+            size_t workerId = 0;
+            {
+                static thread_local size_t cachedWorkerId = 0;
+				static std::atomic<size_t> workerIdCounter{ 0 };
+				workerId = workerIdCounter.fetch_add(1, std::memory_order_relaxed);
+				if (workerId >= workerCount) workerId = 0;
+            }
+			size_t& localProgress = sortProgress[workerId];
+            size_t batchCounter = 0;
+			constexpr size_t PROGRESS_UPDATE_INTERVAL = 32; // Coarser updates for sorting.
+
+            auto bumpProgress = [&](size_t inc = 1)
+            {
+				localProgress += inc;
+                if ((++batchCounter) >= PROGRESS_UPDATE_INTERVAL && outNotesProcessed)
+                {
+                    outNotesProcessed->fetch_add(batchCounter, std::memory_order_relaxed);
+                    batchCounter = 0;
+                }
+            };
+
             size_t bucket;
             while ((bucket = nextBucket.fetch_add(1, std::memory_order_relaxed)) < bucketCount)
             {
                 const size_t count = bucketTotals[bucket];
-                if (count < 2) continue;
+                if (count < 2)
+                {
+                    bumpProgress();
+                    continue;
+                }
 
                 const size_t key = bucket / windowCount;
                 const size_t w = bucket % windowCount;
                 const size_t start = offsets[bucket];
                 const uint64_t base = windowTicks * w;
                 const size_t bins = (size_t)std::min<uint64_t>(windowTicks, tickSpan - base);
-                if (bins == 0) continue;
+                if (bins == 0)
+                {
+                    bumpProgress();
+					continue;
+                }
 
                 NoteSequence& notes = result[key];
                 histogram.assign(bins, 0);
@@ -345,7 +401,13 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
                 std::copy(tmpTick.begin(), tmpTick.end(), notes.tick.begin() + start);
                 std::copy(tmpGate.begin(), tmpGate.end(), notes.gate.begin() + start);
                 std::copy(tmpPacked.begin(), tmpPacked.end(), notes.packed.begin() + start);
+                
+                bumpProgress(count);
             }
+
+            // flush remaining
+            if (batchCounter > 0 && outNotesProcessed)
+				outNotesProcessed->fetch_add(batchCounter, std::memory_order_relaxed);
         };
 
     if (workerCount <= 1)
@@ -360,146 +422,6 @@ std::vector<NoteSequence> SequenceFuncs::WindowedMergeAndDistribute(const std::v
             workers.emplace_back(sortWorker);
         for (auto& worker : workers)
             if (worker.joinable()) worker.join();
-    }
-
-    // The windows are contiguous per key, so one final pass per key removes identical rectangles.
-    std::atomic<size_t> removed{ 0 };
-    auto dedupeKey = [&](size_t key)
-        {
-            removed.fetch_add(DeduplicateNotes(result[key]), std::memory_order_relaxed);
-        };
-
-    if (workerCount <= 1)
-    {
-        for (size_t key = 0; key < MIDI_KEYS; key++) dedupeKey(key);
-    }
-    else
-    {
-        std::atomic<size_t> nextKey{ 0 };
-        std::vector<std::thread> workers;
-        workers.reserve(workerCount);
-        for (size_t i = 0; i < workerCount; i++)
-        {
-            workers.emplace_back([&]()
-                {
-                    size_t key;
-                    while ((key = nextKey.fetch_add(1, std::memory_order_relaxed)) < MIDI_KEYS)
-                        dedupeKey(key);
-                });
-        }
-        for (auto& worker : workers)
-            if (worker.joinable()) worker.join();
-    }
-
-    if (deduplicatedNotes) *deduplicatedNotes = removed.load(std::memory_order_relaxed);
-    return result;
-}
-
-std::vector<NoteSequence> SequenceFuncs::MergeAndDistribute(std::vector<NoteSequence>&& tracks)
-{
-    std::vector<NoteSequence> result(MIDI_KEYS);
-    if (tracks.empty()) return result;
-
-    // Count per key first: reserving exact sizes means no reallocation while notes are copied.
-    size_t counts[MIDI_KEYS]{};
-    for (const NoteSequence& track : tracks)
-    {
-        for (size_t i = 0; i < track.Size(); i++)
-            counts[track.GetKey(i)]++;
-    }
-
-    for (size_t key = 0; key < MIDI_KEYS; key++)
-        result[key].Reserve(counts[key]);
-
-    auto emit = [&result](const NoteSequence& src, size_t idx)
-    {
-        const uint8_t key = src.GetKey(idx);
-        result[key].Emplace(src.GetTrack(idx), src.GetChannel(idx), src.tick[idx], key,
-            src.gate[idx], src.GetVelocity(idx));
-    };
-
-    if (tracks.size() == 1)
-    {
-        // A single track is already in tick order, so it only has to be split.
-        const NoteSequence& only = tracks[0];
-        for (size_t i = 0; i < only.Size(); i++)
-            emit(only, i);
-
-        return result;
-    }
-
-    struct TrackHead
-    {
-        size_t elementIdx;
-        uint32_t trackIdx;
-        uint32_t tick;
-
-        bool operator<(const TrackHead& other) const
-        {
-            if (tick != other.tick)
-                return tick > other.tick;
-            return trackIdx > other.trackIdx;
-        }
-    };
-
-    std::vector<TrackHead> heap;
-    heap.reserve(tracks.size());
-
-    for (size_t i = 0; i < tracks.size(); i++)
-    {
-        if (!tracks[i].Empty())
-            heap.push_back({ 0, static_cast<uint32_t>(i), tracks[i].tick[0] });
-    }
-
-    std::make_heap(heap.begin(), heap.end());
-
-    while (!heap.empty())
-    {
-        std::pop_heap(heap.begin(), heap.end());
-        TrackHead& head = heap.back();
-
-        const NoteSequence& src = tracks[head.trackIdx];
-        emit(src, head.elementIdx);
-
-        head.elementIdx++;
-        if (head.elementIdx < src.Size())
-        {
-            head.tick = src.tick[head.elementIdx];
-            std::push_heap(heap.begin(), heap.end());
-        }
-        else
-        {
-            heap.pop_back();
-        }
-    }
-
-    return result;
-}
-
-std::vector<NoteSequence> SequenceFuncs::DistributeNotes(NoteSequence&& notes)
-{
-    std::vector<NoteSequence> result(MIDI_KEYS);
-    const size_t numNotes = notes.Size();
-
-    size_t counts[MIDI_KEYS]{};
-    for (size_t n = 0; n < numNotes; n++)
-        counts[notes.GetKey(n)]++;
-
-    for (size_t n = 0; n < MIDI_KEYS; n++)
-        result[n].Reserve(counts[n]);
-
-    for (size_t i = 0; i < numNotes; ++i)
-    {
-        uint8_t noteVal = notes.GetKey(i);
-
-        result[noteVal].Emplace(
-            notes.GetTrack(i),
-            notes.GetChannel(i),
-            notes.tick[i],
-            noteVal,
-            notes.gate[i],
-            notes.GetVelocity(i)
-        );
     }
 
     return result;

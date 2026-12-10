@@ -2,6 +2,8 @@
 #include <nfd.h>
 #include <iostream>
 #include <fstream>
+#include <random>
+#include <algorithm>
 #include <optional>
 #include <vector>
 #include <filesystem>
@@ -11,7 +13,8 @@
 #include "imgui.h"
 #include <string_view>
 #include <charconv>
-#include <random>
+#include <cctype>
+#include <cstdlib>
 
 #if defined(_WIN32)
     #include <windows.h>
@@ -418,6 +421,21 @@ namespace Utils
         return rb | ((ag << 8) & 0xFF00FF00);
     }
 
+    uint32_t BlendAlpha(uint32_t col, float alpha, RGBAPackFormat format)
+    {
+        uint32_t mask = 0x000000FF;
+        uint32_t shift = 0;
+
+        if (format == RGBAPackFormat::ARGB || format == RGBAPackFormat::ABGR)
+        {
+            mask = 0xFF000000;
+            shift = 24;
+        }
+
+        uint32_t a = (col & mask) >> shift;
+        return (col & ~mask) | ((uint32_t)((double)a * std::clamp(alpha, 0.f, 1.f)) << shift);
+    }
+
     std::string DecodeBase64(const std::string& encoded)
     {
         std::vector<int> T(256, 1);
@@ -518,12 +536,80 @@ namespace Utils
 
     bool FolderExists(const std::string& path)
     {
-        return FileExists(path) && std::filesystem::is_directory(path);
+        return FileExists(path) && std::filesystem::is_directory(PathFromUtf8(path));
+    }
+
+    std::string AnonymizeUserPath(const std::string& path)
+    {
+        if (path.empty()) return path;
+
+#ifdef _WIN32
+        const char* profileEnv = std::getenv("USERPROFILE");
+#else
+        const char* profileEnv = std::getenv("HOME");
+#endif
+        if (profileEnv == nullptr || *profileEnv == '\0') return path;
+
+        const std::string profile(profileEnv);
+        const std::size_t lastSep = profile.find_last_of("\\/");
+        if (lastSep == std::string::npos) return path;
+
+        const std::string parent = profile.substr(0, lastSep + 1);
+        const std::string name = profile.substr(lastSep + 1);
+        if (name.empty()) return path;
+
+        auto normalise = [](std::string text)
+        {
+            for (char& c : text)
+                if (c == '/') c = '\\';
+            return text;
+        };
+
+        auto lower = [](std::string text)
+        {
+            for (char& c : text)
+                c = (char)std::tolower((unsigned char)c);
+            return text;
+        };
+
+        const std::string target = lower(normalise(parent + name));
+        const std::string haystack = lower(normalise(path));
+        const std::size_t pos = haystack.find(target);
+        if (pos == std::string::npos) return path;
+
+        // Keep the separators the original path used and only hide the user's folder name.
+        return path.substr(0, pos) + path.substr(pos, parent.size()) + "<USER>" +
+            path.substr(pos + target.size());
+    }
+
+    std::wstring WideFromUtf8(const std::string& text)
+    {
+#ifdef _WIN32
+        if (text.empty()) return std::wstring();
+
+        const int wideLength = MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), nullptr, 0);
+        if (wideLength <= 0) return std::wstring();
+
+        std::wstring wide((size_t)wideLength, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), wide.data(), wideLength);
+        return wide;
+#else
+        return std::wstring(text.begin(), text.end());
+#endif
+    }
+
+    std::filesystem::path PathFromUtf8(const std::string& text)
+    {
+#ifdef _WIN32
+        const std::wstring wide = WideFromUtf8(text);
+        if (!wide.empty() || text.empty()) return std::filesystem::path(wide);
+#endif
+        return std::filesystem::path(text);
     }
 
     bool FileExists(const std::string& path)
     {
-        return std::filesystem::exists(path);
+        return std::filesystem::exists(PathFromUtf8(path));
     }
 
     bool FileExists(const std::wstring& path)
@@ -614,6 +700,30 @@ namespace Utils
         return stream;
     }
 
+    void ProgressEstimator::Update(size_t completed)
+    {
+        const auto now = Clock::now();
+
+        const double elapsed = std::chrono::duration<double>(now - lastUpdate).count();
+
+        // Avoid updating too frequently.
+        if (elapsed < 0.25) return;
+
+        const double instantRate = static_cast<double>(completed - lastCompleted) / elapsed;
+        constexpr double alpha = 0.2;
+
+        if (smoothedRate == 0.0) smoothedRate = instantRate;
+        else smoothedRate = alpha * instantRate + (1.0 - alpha) * smoothedRate;
+
+        lastCompleted = completed;
+        lastUpdate = now;
+    }
+
+    double ProgressEstimator::GetETA(size_t completed, size_t total) const
+    {
+        if (smoothedRate <= 0.0 || completed >= total) return 0.0;
+        return static_cast<double>(total - completed) / smoothedRate;
+    }
     std::string NormalizeDecimalDigits(const std::string& text)
     {
         std::string digits;
@@ -826,4 +936,5 @@ namespace Utils
 
         return mantissa + " " + NAMES[group];
     }
+
 }

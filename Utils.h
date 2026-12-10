@@ -12,8 +12,15 @@
 #include <type_traits>
 #include <chrono>
 #include <filesystem>
-#include <glm/glm.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <yaml-cpp/yaml.h>
+
+#include <cmath>
+#if defined(__SSE4_1__) || defined(__AVX__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_AMD64)))
+#include <smmintrin.h>
+#define COMET_HAS_ROUNDSD 1
+#endif
 
 struct ImVec4;
 
@@ -47,6 +54,7 @@ namespace Utils
 	std::array<float, 4> UnpackRGBA(uint32_t rgba, RGBAPackFormat packFormat = RGBA);
 	uint32_t BlendRGBA(uint32_t c1, uint32_t c2, float fac);
 	uint32_t BlendRGBFast(uint32_t c1, uint32_t c2, uint32_t fac);
+	uint32_t BlendAlpha(uint32_t col, float alpha, RGBAPackFormat format = RGBA);
 	static const std::string BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 		"abcdefghijklmnopqrstuvwxyz"
 		"0123456789+/";
@@ -57,6 +65,10 @@ namespace Utils
 	bool FileExists(const std::string& path);
 	bool FileExists(const std::wstring& path);
 	bool FolderExists(const std::string& path);
+	// Replaces the user's profile folder in a path with "<USER>", for reports that get shared.
+	std::string AnonymizeUserPath(const std::string& path);
+	std::wstring WideFromUtf8(const std::string& text);
+	std::filesystem::path PathFromUtf8(const std::string& text);
 	template <typename T>
 	double GetCurrTime()
 	{
@@ -156,5 +168,69 @@ namespace Utils
 			(void)dialogType;
 #endif
 		}
+	}
+
+	class ProfileBlock
+	{
+		using Clock = std::chrono::steady_clock;
+
+		struct ProfileStats
+		{
+			size_t frames = 0;
+			double totalMs = 0.0;
+		};
+
+		inline static constexpr size_t FRAMES_PER_DEBUG = 15;
+		inline static std::unordered_map<std::string, ProfileStats> sections;
+	public:
+		ProfileBlock(const char* sectionName)
+			: sectionName(sectionName), startTime(Clock::now())
+		{
+		}
+
+		~ProfileBlock()
+		{
+			const double diffMs = std::chrono::duration<double, std::milli>(Clock::now() - startTime).count();
+			auto& stats = sections[sectionName];
+			stats.totalMs += diffMs;
+
+			if (++stats.frames >= FRAMES_PER_DEBUG)
+			{
+				std::cout << sectionName << ": " << stats.totalMs / FRAMES_PER_DEBUG << "ms/frame\n";
+
+				stats.frames = 0;
+				stats.totalMs = 0.0;
+			}
+		}
+	private:
+		const char* sectionName = nullptr;
+		Clock::time_point startTime;
+	};
+
+	class ProgressEstimator
+	{
+		using Clock = std::chrono::steady_clock;
+
+		Clock::time_point lastUpdate = Clock::now();
+
+		size_t lastCompleted = 0;
+		double smoothedRate = 0.0;
+	public:
+		void Reset() { lastCompleted = 0; smoothedRate = 0.0; }
+		void Update(size_t completed);
+		double GetETA(size_t completed, size_t total) const;
+	};
+
+	// Round half to even. One instruction on x64; independent of the FP rounding mode there.
+	inline double RoundEven(double v)
+	{
+#if defined(COMET_HAS_ROUNDSD)
+		const __m128d x = _mm_set_sd(v);
+		return _mm_cvtsd_f64(_mm_round_sd(x, x, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC));
+#else
+		// Portable fallback: valid for |v| < 2^51, assumes default FP mode and no fast-math.
+		constexpr double M = 6755399441055744.0; // 1.5 * 2^52
+		return (v + M) - M;
+#endif
 	}
 }

@@ -2,4 +2,5 @@
 
 #include <iostream>
 // #define COMET_DEBUG
-#define COMET_VERSION "1.11.22b"
+#define COMET_VERSION "2.0.0"
+// #define COMET_PROFILE_RENDER

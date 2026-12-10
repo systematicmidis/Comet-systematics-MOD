@@ -1,24 +1,124 @@
+#include <memory>
+#include <algorithm>
+
+#include "RenderEngine/Shaders.h"
+#include "RenderEngine/Buffers.h"
+#include "RenderEngine/TextureArray.h"
+
 #include "MIDIRendererSynthesia.h"
 #include "Utils.h"
-#include "App/Fonts.h"
-#include "App/Localization/Localization.h"
 #include "App/MIDIApp.h"
-#include "App/UI/NavigationBar.h"
 #include "MIDI/Timer/MIDITimer.h"
 #include "MIDI/TempoMap.h"
 #include "RenderView.h"
 #include "App/Dialog/DialogMacros.h"
-#include <memory>
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <string>
 
-#define LOAD_VAL(n, key, target) \
-        if (n && n[key]) { target = n[key].as<std::decay_t<decltype(target)>>(); }
+#include "Config/ConfigUtils.h"
+#include "App/UI/Layout/ForumLayout.h"
+
+namespace
+{
+	using namespace Config;
+	using namespace Comet::UI::Layout;
+
+	// default note colors (white keys); black keys get a darker shade of the same hue
+	constexpr const std::array<uint32_t, 6> nativeSynthesiaColors = {
+		0xF18484, // red
+		0xFDF18C, // yellow
+		0xFDC066, // orange
+		0xE63D3D, // green (SYSTEMATICS red)
+		0x9BBADD, // blue
+		0xBE86C4, //purple
+	};
+
+	// dark-key note colors, same order as above. 
+	constexpr const std::array<uint32_t, 6> nativeSynthesiaColorsDark = {
+		0xEC4F4F, // red
+		0xDDC918, // yellow
+		0xF6871B, // orange
+		0xF04D4D, // green (SYSTEMATICS red, dark)
+		0x5780B4, // blue
+		0x7E6282, // purple
+	};
+
+	constexpr uint32_t DarkenColor(uint32_t c, float f)
+	{
+		return ((uint32_t)(((c >> 16) & 0xFF) * f) << 16) |
+			((uint32_t)(((c >> 8) & 0xFF) * f) << 8) |
+			(uint32_t)((c & 0xFF) * f);
+	}
+
+#pragma region Texture enums
+
+	// Index of each source image within the shared texture array. Order must
+	// match the LoadLayer() calls in Initialize().
+	enum S9TextureLayer : int
+	{
+		S9_LAYER_BAR = 0,
+		S9_LAYER_KEY_BLACK,
+		S9_LAYER_KEY_BLACK_PRESSED,
+		S9_LAYER_KEY_WHITE,
+		S9_LAYER_KEY_WHITE_PRESSED,
+		S9_LAYER_KEY_WHITE_WHOLE,
+		S9_LAYER_KEY_WHITE_WHOLE_PRESSED,
+		S9_LAYER_SHADOW_LARGE,
+		S9_LAYER_SHADOW_UNPRESSED,
+		S9_LAYER_SHADOW_PRESSED,
+
+		S9_LAYER_COUNT
+	};
+
+	enum S8TextureLayer : int
+	{
+		S8_LAYER_BAR = 0,
+		S8_LAYER_KEY_BLACK,
+		S8_LAYER_KEY_BLACK_PRESSED,
+		S8_LAYER_KEY_WHITE,
+		S8_LAYER_KEY_WHITE_PRESSED,
+		S8_LAYER_KEY_WHITE_WHOLE,
+		S8_LAYER_KEY_WHITE_WHOLE_PRESSED,
+
+		S8_LAYER_COUNT
+	};
+
+	enum S7TextureLayer : int
+	{
+		S7_LAYER_BAR = 0,
+		S7_LAYER_KEY_BLACK,
+		S7_LAYER_KEY_BLACK_PRESSED,
+		S7_LAYER_KEY_WHITE,
+		S7_LAYER_KEY_WHITE_PRESSED,
+		S7_LAYER_KEY_WHITE_WHOLE,
+		S7_LAYER_KEY_WHITE_WHOLE_PRESSED,
+
+		S7_LAYER_COUNT
+	};
+
+	enum GlowTextureLayer : int
+	{
+		GLOW_LAYER_BAR = 0,
+		GLOW_LAYER_KEY_BLACK,
+		GLOW_LAYER_KEY_BLACK_PRESSED,
+		GLOW_LAYER_KEY_WHITE,
+		GLOW_LAYER_KEY_WHITE_PRESSED,
+		GLOW_LAYER_KEY_WHITE_WHOLE,
+		GLOW_LAYER_KEY_WHITE_WHOLE_PRESSED,
+
+		GLOW_LAYER_COUNT
+	};
+
+	enum ParticleTextureLayer : int
+	{
+		LAYER_PARTICLE_DEBRIS = 0,
+		LAYER_PARTICLE_SPARKLE,
+		LAYER_PARTICLE_HAZE,
+		PARTICLE_LAYER_COUNT
+	};
+
+#pragma endregion
 
 #pragma region Shaders
-inline constexpr const char* rectVert = R"(#version 330 core
+	constexpr const char* rectVert = R"(#version 330 core
 layout (location = 0) in vec2 aPos;
 layout (location = 1) in vec2 rectPos;
 layout (location = 2) in vec2 rectSize;
@@ -61,7 +161,7 @@ void main()
     gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
 })";
 
-inline constexpr const char* rectFrag = R"(#version 330 core
+	constexpr const char* rectFrag = R"(#version 330 core
 flat in uint meta;
 flat in int texID;
 in vec2 uv;
@@ -85,53 +185,82 @@ void main()
 		fragColor = rectColor;
 })";
 
-inline constexpr const char* notesVert = R"(#version 330 core
+	constexpr const char* notesVert = R"(#version 330 core
 layout (location = 0) in vec2 vPos;
 layout (location = 1) in vec2 aPos;
 layout (location = 2) in vec2 aSize;
 layout (location = 3) in uint aMeta;
 
-out vec2 noteSize;
+out vec2 noteSize;   // quad size in px
 out vec2 uv;
 flat out uint meta;
+flat out float cornerY; // px height of the crown / heel
 
 uniform float kbHeight;
-uniform float capHeight;
+uniform vec2 texSizeWhite; // texels
+uniform vec2 texSizeBlack;
+// note space -> px
+uniform vec2 noteToPx;
 
 void main()
 {
+	bool isBlack = (aMeta & (1u << 24u)) != 0u;
 	bool isOOB   = (aMeta & (1u << 25u)) != 0u;
 
 	uv = vPos;
-	noteSize = aSize;
-	if (noteSize.y < capHeight * 2.0 && !isOOB) noteSize.y = capHeight * 2.0;
 	meta = aMeta;
+	cornerY = 0.0;
 
-	vec2 pos = aPos + vPos * noteSize;
+	vec2 origin;
+	vec2 sizePx;
+	if (isOOB)
+	{
+		origin = aPos * noteToPx;
+		sizePx = aSize * noteToPx;
+	}
+	else
+	{
+		// Synthesia: note is 1px wider than its key on each side, and the whole texture is
+		// scaled by that width, so crown/heel are proportional to the note width.
+		vec2 tex = isBlack ? texSizeBlack : texSizeWhite;
+		float widthPx = aSize.x * noteToPx.x + 2.0;
+		float s = widthPx / tex.x;
+		// at least crown + heel (+1px) tall; grows upwards from the note start
+		float heightPx = max(aSize.y * noteToPx.y, tex.y * s + 1.0);
+
+		origin = vec2(aPos.x * noteToPx.x - 1.0, aPos.y * noteToPx.y);
+		sizePx = vec2(widthPx, heightPx);
+		cornerY = tex.y * 0.5 * s;
+	}
+	noteSize = sizePx;
+
+	vec2 pos = (origin + vPos * sizePx) / noteToPx;
 	pos.y = pos.y * (1.0 - kbHeight) + kbHeight;
 	gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
 })";
 
-inline constexpr const char* notesFrag = R"(#version 330 core
+	constexpr const char* notesFrag = R"(#version 330 core
 in vec2 noteSize;
 in vec2 uv;
 flat in uint meta;
+flat in float cornerY;
 
-uniform float capAspectRatio;
-uniform float aspectRatio;
-uniform float capHeight;
-
-uniform sampler2D noteWhiteBody;
-uniform sampler2D noteWhiteTop;
-uniform sampler2D noteWhiteBottom;
-uniform sampler2D noteBlackBody;
-uniform sampler2D noteBlackTop;
-uniform sampler2D noteBlackBottom;
+uniform sampler2D noteWhite;
+uniform sampler2D noteBlack;
 uniform sampler2D noteOOB;
 
 uniform bool nativeColors;
 
 uniform float brightnessBoost;
+
+// Distance d from the low edge of a span of length len -> texture coord.
+// Crown and heel keep their size, the middle repeats the center texel line.
+// Spans shorter than crown + heel crop them instead of squashing.
+float sliceAxis(float d, float len, float corner)
+{
+	if (d < len * 0.5) return 0.5 * min(d / corner, 1.0);
+	return 1.0 - 0.5 * min((len - d) / corner, 1.0);
+}
 
 void main()
 {
@@ -154,38 +283,15 @@ void main()
 
 	if (!isOOB)
 	{
+		vec2 texUV;
+		texUV.x = uv.x;
+		// texture v=0 is the note's top edge
+		texUV.y = 1.0 - sliceAxis(uv.y * noteSize.y, noteSize.y, cornerY);
+
 		if (isBlack)
-			noteTexColor = texture(noteBlackBody, uv);
+			noteTexColor = texture(noteBlack, texUV);
 		else
-			noteTexColor = texture(noteWhiteBody, uv);
-
-		float bottomDistance = uv.y * noteSize.y;
-
-		if (bottomDistance < capHeight)
-		{
-			vec2 capUV;
-			capUV.x = uv.x;
-			capUV.y = 1.0 - bottomDistance / capHeight;
-
-			if (isBlack)
-				noteTexColor = texture(noteBlackBottom, capUV);
-			else
-				noteTexColor = texture(noteWhiteBottom, capUV);
-		}
-
-		float topDistance = (1.0 - uv.y) * noteSize.y;
-
-		if (topDistance < capHeight)
-		{
-			vec2 capUV;
-			capUV.x = uv.x;
-			capUV.y = topDistance / capHeight;
-
-			if (isBlack)
-				noteTexColor = texture(noteBlackTop, capUV);
-			else
-				noteTexColor = texture(noteWhiteTop, capUV);
-		}
+			noteTexColor = texture(noteWhite, texUV);
 
 		gl_FragColor = vec4(noteTexColor.rgb * noteColor2, noteTexColor.a);
 	}
@@ -196,14 +302,13 @@ void main()
 
 		gl_FragColor = vec4(noteTexColor.rgb * noteColor, noteTexColor.a);
 	}
-
-	
 })";
 #pragma endregion
+}
 
 #pragma region Particles
 
-float KeyHazeParticle::maxLife = 0.2;
+float KeyHazeParticle::maxLife = 0.1;
 
 KeyHazeParticle::KeyHazeParticle(uint8_t key, std::mt19937& random)
 {
@@ -264,35 +369,18 @@ void KeyDebrisParticle::Step(double delta)
 	vel.y -= 0.001 * delta * 60;
 }
 
-#pragma endregion
-
-inline std::vector<uint32_t> nativeSynthesiaColors = {
-	// blue
-	0x80A3CB,
-	0x2A5EA7,
-	// green
-	0x9DE04D,
-	0x4C9301,
-	// orange
-	0xF8A829,
-	0xEF7100,
-	// yellow
-	0xFAE944,
-	0xDFCA24,
-	// purple
-	0xC48ACB,
-	0x7E6583,
-	// red
-	0xE76F6D,
-	0xE13C34,
-};
+#pragma endregion 
 
 inline uint32_t SampleNativeColor(uint16_t track, uint8_t channel, bool isBlack)
 {
-	size_t index = (((size_t)track << 4u) | (size_t)channel) << 1;
-	index = index % nativeSynthesiaColors.size();
-	return nativeSynthesiaColors[index | isBlack];
+	size_t index = (((size_t)track << 4u) | (size_t)channel) % nativeSynthesiaColors.size();
+	return isBlack ? nativeSynthesiaColorsDark[index] : nativeSynthesiaColors[index];
 }
+
+MIDIRendererSynthesia::MIDIRendererSynthesia(MIDIApp* app) : AbstractMIDIRenderer(app)
+{ }
+
+MIDIRendererSynthesia::~MIDIRendererSynthesia() = default;
 
 void MIDIRendererSynthesia::Initialize()
 {
@@ -397,33 +485,10 @@ void MIDIRendererSynthesia::Initialize()
 #pragma region Keyboard data initialization
 	int b = 0;
 	int w = 0;
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 	{
-		if (IS_BLACK(i)) keyNum[i] = b++;
+		if (blackArr[i]) keyNum[i] = b++;
 		else keyNum[i] = w++;
-	}
-
-	std::vector<uint8_t> blackIDs;
-	blackIDs.reserve(53);
-	std::vector<uint8_t> whiteIDs;
-	whiteIDs.reserve(75);
-
-	uint8_t keyID = 0;
-	for (int key = 0; key < MIDI_KEYS; key++)
-	{
-		bool black = IS_BLACK(key);
-		if (black) blackIDs.push_back(key);
-		else whiteIDs.push_back(key);
-	}
-
-	int i = 0;
-	for (auto& white : whiteIDs)
-	{
-		kbIDs[i++] = white;
-	}
-	for (auto& black : blackIDs)
-	{
-		kbIDs[i++] = black;
 	}
 
 	// InitializeTextures();
@@ -445,18 +510,21 @@ void MIDIRendererSynthesia::CalculateKeyboardData()
 		renderSettings.style == GLOW)
 	{
 		initialKeyboardHeight = 0.158;
-		initialBarHeight = 0.0045;
+		initialBarHeight = 0.0045 * 1.5;
 	}
 
 	if (renderSettings.style == SYNTHESIA_8)
 	{
 		initialKeyboardHeight = 0.16;
-		initialBarHeight = 0.007;
+		initialBarHeight = 0.007 * 1.5;
 	}
 
 	keyboardHeight = initialKeyboardHeight / (keyLast - keyFirst) * 128.0f;
 	keyboardHeight = keyboardHeight / (1920.0 / 1080.0) * ((float)this->width / (float)this->height);
 	if (keyboardHeight > 0.2468) keyboardHeight = 0.2468;
+
+	if ((renderSettings.style == SYNTHESIA_9 || renderSettings.style == SYNTHESIA_10 || renderSettings.style == GLOW) && this->height > 0)
+		keyboardHeight = std::min(keyboardHeight, 289.0f / (float)this->height);
 }
 
 void MIDIRendererSynthesia::LoadKeyboardTextures(SynthesiaStyle style)
@@ -565,6 +633,7 @@ void MIDIRendererSynthesia::LoadKeyboardTextures(SynthesiaStyle style)
 	{
 		layerUV[layer] = textures->LoadLayer(layer, Utils::TryGetStream(layerPaths[layer]));
 	}
+	textures->SetLinearFiltering();
 }
 
 void MIDIRendererSynthesia::InitializeParticleSystems()
@@ -604,19 +673,18 @@ void MIDIRendererSynthesia::GenerateKeyLayoutArrays()
 
 	float wdth;
 
-	std::array<float, MIDI_KEYS> leftArray{};
-	std::array<float, MIDI_KEYS> widthArray{};
+	std::array<float, RENDER_MIDI_KEYS> leftArray{};
+	std::array<float, RENDER_MIDI_KEYS> widthArray{};
 
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 	{
-		if (!IS_BLACK(i))
+		if (!blackArr[i])
 		{
 			leftArray[i] = keyNum[i];
 			widthArray[i] = 1.0f;
 			continue;
 		}
 
-		int _i = std::min(i + 1, (int)MIDI_KEYS - 1);
 		wdth = blackKeyScale;
 		int bknum = keyNum[i] % 5;
 		float offset = wdth * 0.5f;
@@ -627,7 +695,7 @@ void MIDIRendererSynthesia::GenerateKeyLayoutArrays()
 
 		offset -= additionalOffsets[bknum] * wdth * 0.5f;
 
-		leftArray[i] = keyNum[_i] - offset;
+		leftArray[i] = (keyNum[i - 1] + 1) - offset;
 		widthArray[i] = wdth;
 	}
 
@@ -635,7 +703,7 @@ void MIDIRendererSynthesia::GenerateKeyLayoutArrays()
 	float knmln = leftArray[keyLast - 1] + widthArray[keyLast - 1];
 	float width = knmln - knmfn;
 
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 	{
 		keyPos[i] = (leftArray[i] - knmfn) / width;
 		keyWidth[i] = widthArray[i] / width;
@@ -646,18 +714,17 @@ void MIDIRendererSynthesia::GenerateKeyLayoutArrays()
 	keyArrayDirty = false;
 }
 
-void MIDIRendererSynthesia::LoadSequence(std::shared_ptr<MIDISequence> sequence)
+void MIDIRendererSynthesia::LoadSequence(MIDISequence* sequence)
 {
 	if (seq != sequence) AbstractMIDIRenderer::UnloadSequence();
 	AbstractMIDIRenderer::LoadSequence(sequence);
 
 	colors.LoadColors();
-	seq = sequence;
 	
-	lastTime = 0;
-
 	for (auto& id : startBlockIDs)
 		id = 0;
+
+	lastTime = 0;
 }
 
 void MIDIRendererSynthesia::UpdateRenderer()
@@ -677,13 +744,8 @@ void MIDIRendererSynthesia::UpdateStyle()
 	GenerateKeyLayoutArrays();
 	CalculateKeyboardData();
 
-	std::filesystem::path notesPath;
-	std::filesystem::path noteWhiteBodyPath;
-	std::filesystem::path noteWhiteTopPath;
-	std::filesystem::path noteWhiteBottomPath;
-	std::filesystem::path noteBlackBodyPath;
-	std::filesystem::path noteBlackTopPath;
-	std::filesystem::path noteBlackBottomPath;
+	std::filesystem::path noteWhitePath;
+	std::filesystem::path noteBlackPath;
 
 	float brightnessBoost = 1.0f;
 
@@ -691,97 +753,42 @@ void MIDIRendererSynthesia::UpdateStyle()
 	{
 		case SYNTHESIA_10:
 		{
-			notesPath = "./assets/textures/synthesia/notes/s10";
-			noteWhiteBodyPath = notesPath / "note.png";
-			noteWhiteTopPath = notesPath / "noteTop.png";
-			noteWhiteBottomPath = notesPath / "noteBottom.png";
-			noteBlackBodyPath = notesPath / "note.png";
-			noteBlackTopPath = notesPath / "noteTop.png";
-			noteBlackBottomPath = notesPath / "noteBottom.png";
-
+			noteWhitePath = "./assets/textures/synthesia/notes/s10/noteFull.png";
+			noteBlackPath = noteWhitePath;
 			break;
 		}
 		case SYNTHESIA_9:
 		case SYNTHESIA_8:
 		{
-			notesPath = "./assets/textures/synthesia/notes/s9";
-			noteWhiteBodyPath = notesPath / "noteWhite.png";
-			noteWhiteTopPath = notesPath / "noteTopWhite.png";
-			noteWhiteBottomPath = notesPath / "noteBottomWhite.png";
-			noteBlackBodyPath = notesPath / "noteBlack.png";
-			noteBlackTopPath = notesPath / "noteTopBlack.png";
-			noteBlackBottomPath = notesPath / "noteBottomBlack.png";
+			noteWhitePath = "./assets/textures/synthesia/notes/s9/noteWhiteFull.png";
+			noteBlackPath = "./assets/textures/synthesia/notes/s9/noteBlackFull.png";
 
 			brightnessBoost = 2.0f;
 			break;
 		}
 		case GLOW:
 		{
-			notesPath = "./assets/textures/synthesia/notes/glow";
-			noteWhiteBodyPath = notesPath / "note.png";
-			noteWhiteTopPath = notesPath / "noteTop.png";
-			noteWhiteBottomPath = notesPath / "noteBottom.png";
-			noteBlackBodyPath = notesPath / "note.png";
-			noteBlackTopPath = notesPath / "noteTop.png";
-			noteBlackBottomPath = notesPath / "noteBottom.png";
-
+			noteWhitePath = "./assets/textures/synthesia/notes/glow/noteFull.png";
+			noteBlackPath = noteWhitePath;
 			break;
 		}
 	}
 
-	noteWhiteBody = std::make_unique<GPUImage>(Utils::TryGetStream(noteWhiteBodyPath));
-	noteWhiteTop = std::make_unique<GPUImage>(Utils::TryGetStream(noteWhiteTopPath));
-	noteWhiteBottom = std::make_unique<GPUImage>(Utils::TryGetStream(noteWhiteBottomPath));
-	noteBlackBody = std::make_unique<GPUImage>(Utils::TryGetStream(noteBlackBodyPath));
-	noteBlackTop = std::make_unique<GPUImage>(Utils::TryGetStream(noteBlackTopPath));
-	noteBlackBottom = std::make_unique<GPUImage>(Utils::TryGetStream(noteBlackBottomPath));
+	noteWhite = std::make_unique<GPUImage>(Utils::TryGetStream(noteWhitePath));
+	noteBlack = std::make_unique<GPUImage>(Utils::TryGetStream(noteBlackPath));
+	noteWhite->SetLinearFiltering();
+	noteBlack->SetLinearFiltering();
 	noteOOB = std::make_unique<GPUImage>(Utils::TryGetStream("./assets/textures/synthesia/notes/noteOOB.png"));
 
 	{
 		ShaderBind bind(*notesProgram);
 		notesProgram->SetFloat("brightnessBoost", brightnessBoost);
+		notesProgram->SetInt("noteWhite", 0);
+		notesProgram->SetInt("noteBlack", 1);
+		notesProgram->SetInt("noteOOB", 6);
 	}
 
 	LoadKeyboardTextures(renderSettings.style);
-
-	{
-		ShaderBind bind(*notesProgram);
-
-		{
-			TextureBind tex(*noteWhiteBody, 0);
-			notesProgram->SetInt("noteWhiteBody", 0);
-		}
-
-		{
-			TextureBind tex(*noteWhiteTop, 1);
-			notesProgram->SetInt("noteWhiteTop", 1);
-		}
-
-		{
-			TextureBind tex(*noteWhiteBottom, 2);
-			notesProgram->SetInt("noteWhiteBottom", 2);
-		}
-
-		{
-			TextureBind tex(*noteBlackBody, 3);
-			notesProgram->SetInt("noteBlackBody", 3);
-		}
-
-		{
-			TextureBind tex(*noteBlackTop, 4);
-			notesProgram->SetInt("noteBlackTop", 4);
-		}
-
-		{
-			TextureBind tex(*noteBlackBottom, 5);
-			notesProgram->SetInt("noteBlackBottom", 5);
-		}
-
-		{
-			TextureBind tex(*noteOOB, 6);
-			notesProgram->SetInt("noteOOB", 6);
-		}
-	}
 }
 
 void MIDIRendererSynthesia::Render(double deltaTime)
@@ -812,8 +819,7 @@ void MIDIRendererSynthesia::Render(double deltaTime)
 	if (renderSettings.renderKeySparkle)
 	{
 		GenerateParticles(deltaTime);
-		RenderParticles();
-		UpdateParticles(deltaTime);
+		RenderParticles(false);
 
 		RenderQuads(rectDrawCount);
 		rectDrawCount = 0;
@@ -821,7 +827,18 @@ void MIDIRendererSynthesia::Render(double deltaTime)
 
 	RenderKeyboard();
 	RenderQuads(rectDrawCount);
-	if (renderSettings.showKeyOctaves) RenderOctaveTextOverlays();
+	rectDrawCount = 0;
+
+	// haze glows over the keys, so it is drawn after the keyboard
+	if (renderSettings.renderKeySparkle)
+	{
+		RenderParticles(true);
+		UpdateParticles(deltaTime);
+
+		RenderQuads(rectDrawCount);
+		rectDrawCount = 0;
+	}
+	if (renderSettings.showKeyOctaves && renderSettings.style == SYNTHESIA_9) RenderOctaveTextOverlays();
 
 	glDisable(GL_BLEND);
 
@@ -832,17 +849,7 @@ void MIDIRendererSynthesia::Render(double deltaTime)
 
 void MIDIRendererSynthesia::RenderBackground()
 {
-	// The real Synthesia room is not a flat fill: it has a soft light falloff toward the
-	// keyboard and a darker ceiling. A small number of horizontal bands gives that depth
-	// without another shader or a full-screen texture.
-	constexpr int bands = 48;
-	for (int i = 0; i < bands; ++i)
-	{
-		const float t = (float)i / (float)(bands - 1);
-		const float shade = 0.095f + t * 0.055f;
-		const int c = (int)std::lround(shade * 255.0f);
-		PushQuad(0.0f, (float)i / bands, 1.0f, 1.0f / bands, 0xFF000000u | ((uint32_t)c << 16) | ((uint32_t)c << 8) | (uint32_t)c);
-	}
+	PushQuad(0.0, 0.0, 1.0, 1.0, 0xFF252525);
 }
 
 void MIDIRendererSynthesia::RenderLines()
@@ -933,8 +940,6 @@ void MIDIRendererSynthesia::RenderDividerLines()
 	// divider lines
 	for (int i = keyFirst; i <= keyLast; i++)
 	{
-		if (i >= MIDI_KEYS) continue;
-
 		float line = keyPos[i];
 		float left = line - whiteKeyWidth * lineWidth;
 		float right = line + whiteKeyWidth * lineWidth;
@@ -956,10 +961,19 @@ void MIDIRendererSynthesia::RenderKeyboard()
 	int keyFirst = config->render.GetKeyFirst();
 	int keyLast = config->render.GetKeyLast();
 
-	if (IS_BLACK(keyFirst)) keyFirst--;
-	if (IS_BLACK(keyLast)) keyLast++;
+	if (blackArr[keyFirst]) keyFirst--;
+	if (blackArr[keyLast]) keyLast++;
 
-	float keyTop = keyboardHeight * (1.0f - initialBarHeight);
+	const bool s9Bar = renderSettings.style == SYNTHESIA_9 || renderSettings.style == SYNTHESIA_10;
+	
+	// S9/S10: the bar is a fixed 10px, independent of the screen size
+	const float pxScale = keyboardHeight * (float)height / 289.0f;
+	const float barPx = 10.0f * pxScale / (float)height;
+	const float BLACK_KEY_OVERFLOW_PX = 3.0f * pxScale;
+	const float BLACK_KEY_OVERFLOW_PRESSED_PX = 1.2f * pxScale;
+	
+	const float barH = initialBarHeight * keyboardHeight / 0.2468f;
+	float keyTop = s9Bar ? keyboardHeight - barPx : keyboardHeight * (1.0f - initialBarHeight);
 
 #pragma region Synthesia 9/10 Keyboard
 	if (renderSettings.style == SYNTHESIA_9 || renderSettings.style == SYNTHESIA_10)
@@ -967,9 +981,7 @@ void MIDIRendererSynthesia::RenderKeyboard()
 		const float frac = 1.0f / 7.0f;
 		for (int i = keyFirst; i <= keyLast; i++)
 		{
-			if (i >= MIDI_KEYS) continue;
-
-			if (IS_BLACK(i)) continue;
+			if (blackArr[i]) continue;
 			float creamR = 1.0f;
 			float creamG = 0.98f;
 			float creamB = 0.9f;
@@ -1056,7 +1068,7 @@ void MIDIRendererSynthesia::RenderKeyboard()
 
 				if (keyStates[i].pressed)
 				{
-					if (IS_BLACK(i - 1))
+					if (blackArr[i - 1])
 					{
 						if (!keyStates[i - 2].pressed) RenderLarge();
 						if (keyStates[i - 1].pressed) RenderPressed();
@@ -1069,7 +1081,7 @@ void MIDIRendererSynthesia::RenderKeyboard()
 				}
 				else
 				{
-					if (IS_BLACK(i - 1))
+					if (blackArr[i - 1])
 					{
 						if (!keyStates[i - 1].pressed) RenderPressed();
 					}
@@ -1080,22 +1092,24 @@ void MIDIRendererSynthesia::RenderKeyboard()
 		}
 		// split in two to allow colored bar
 		const float barFrac = 3.0f / 11.0f;
-		const float barSplitHeight = barFrac * initialBarHeight;
+		const float barSplitHeight = BLACK_KEY_OVERFLOW_PX / (float)height;
+		const float barTopHeight = barPx - barSplitHeight;
 
 		ImVec4 barColor = config->render.GetBarColor();
 		uint32_t barColorPacked = Utils::PackRGBA(barColor.x, barColor.y, barColor.z, 1.0, Utils::ARGB);
-		PushQuad(0, keyTop, 1, barSplitHeight, 0, 0, 1, barFrac, S9_LAYER_BAR, barColorPacked); // colored bar ooOOO.. default is 0xFFA02020
-		PushQuad(0, keyTop + barSplitHeight, 1, initialBarHeight - barSplitHeight, 0, barFrac, 1, 1.0f - barFrac, S9_LAYER_BAR);
+		PushQuad(0, keyTop, 1, barSplitHeight, 0, 0, 1, barFrac, S9_LAYER_BAR, barColorPacked);
+		PushQuad(0, keyTop + barSplitHeight, 1, barTopHeight, 0, barFrac, 1, 1.0f - barFrac, S9_LAYER_BAR);
 
 		for (int i = keyFirst; i <= keyLast; i++)
 		{
-			if (!IS_BLACK(i)) continue;
+			if (!blackArr[i]) continue;
 
 			size_t part = keyNum[i] % 5;
 
-			float bKeyBottom = keyboardHeight / 2.9f;
-			float bKeyTopPressed = keyTop + keyboardHeight * 0.006;
-			float bKeyTopUnpressed = keyTop + keyboardHeight * 0.015;
+			float bKeyBottom = keyboardHeight / 2.87f;
+			// fixed px overflow past the white key top
+			float bKeyTopPressed = keyTop + BLACK_KEY_OVERFLOW_PRESSED_PX / (float)height;
+			float bKeyTopUnpressed = keyTop + BLACK_KEY_OVERFLOW_PX / (float)height;
 
 			float uvLeft = part * (1.0f / 5.0f);
 			float uvRight = (part + 1) * (1.0f / 5.0f);
@@ -1118,9 +1132,7 @@ void MIDIRendererSynthesia::RenderKeyboard()
 		const float frac = 1.0f / 7.0f;
 		for (int i = keyFirst; i <= keyLast; i++)
 		{
-			if (i >= MIDI_KEYS) continue;
-
-			if (IS_BLACK(i)) continue;
+			if (blackArr[i]) continue;
 			float creamR = 1.0f;
 			float creamG = 0.98f;
 			float creamB = 0.9f;
@@ -1183,19 +1195,19 @@ void MIDIRendererSynthesia::RenderKeyboard()
 		}
 
 		const float barFrac = 1.0f / 3.0f;
-		const float barSplitHeight = barFrac * initialBarHeight;
+		const float barSplitHeight = barFrac * barH;
 
 		ImVec4 barColor = config->render.GetBarColor();
 		uint32_t barColorPacked = Utils::PackRGBA(barColor.x, barColor.y, barColor.z, 1.0, Utils::ARGB);
 		PushQuad(0, keyTop, 1, barSplitHeight, 0, 0, 1, barFrac, S8_LAYER_BAR, barColorPacked);
-		PushQuad(0, keyTop + barSplitHeight, 1, initialBarHeight - barSplitHeight, 0, barFrac, 1, 1.0f - barFrac, S8_LAYER_BAR);
+		PushQuad(0, keyTop + barSplitHeight, 1, barH - barSplitHeight, 0, barFrac, 1, 1.0f - barFrac, S8_LAYER_BAR);
 
 		for (int i = keyFirst; i <= keyLast; i++)
 		{
-			if (!IS_BLACK(i)) continue;
+			if (!blackArr[i]) continue;
 
 			float bKeyBottom = keyboardHeight / 2.65f;
-			float bKeyTop = keyTop + keyboardHeight * 0.023;
+			float bKeyTop = keyTop + barSplitHeight;
 
 			float left = keyPos[i];
 			float right = keyPos[i] + keyWidth[i];
@@ -1214,9 +1226,7 @@ void MIDIRendererSynthesia::RenderKeyboard()
 		const float frac = 1.0f / 7.0f;
 		for (int i = keyFirst; i <= keyLast; i++)
 		{
-			if (i >= MIDI_KEYS) continue;
-
-			if (IS_BLACK(i)) continue;
+			if (blackArr[i]) continue;
 			float creamR = 1.0f;
 			float creamG = 0.98f;
 			float creamB = 0.9f;
@@ -1278,14 +1288,14 @@ void MIDIRendererSynthesia::RenderKeyboard()
 			}
 		}
 
-		PushQuad(0, keyTop, 1, initialBarHeight, 0, 0, 1, 1, GLOW_LAYER_BAR);
+		PushQuad(0, keyTop, 1, barH, 0, 0, 1, 1, GLOW_LAYER_BAR);
 		for (int i = keyFirst; i <= keyLast; i++)
 		{
-			if (!IS_BLACK(i)) continue;
+			if (!blackArr[i]) continue;
 
 			size_t part = keyNum[i] % 5;
 
-			float bKeyBottom = keyboardHeight / 2.9f;
+			float bKeyBottom = keyboardHeight / 2.8f;
 			float bKeyTopPressed = keyTop + keyboardHeight * 0.006;
 			float bKeyTopUnpressed = keyTop + keyboardHeight * 0.015;
 
@@ -1321,270 +1331,74 @@ void MIDIRendererSynthesia::RenderQuads(size_t count)
 
 void MIDIRendererSynthesia::RenderNotes()
 {
-	if (!seq) return;
-	std::vector<NoteSequence>& notes = seq->mergedNotes;
-	if (notes.empty()) return;
-	auto* renderView = app->GetRenderView();
-	if (!renderView) return;
-
-	size_t notesToRender = 0;
-	double playbackSeconds = app->GetTimer()->Elapsed();
-
-	TempoMap* tempoMap = seq->GetTempoMap();
-	long time = tempoMap->SecsToTicksFromMap(seq->resolution, playbackSeconds);
-	double bpm = tempoMap->GetBPMAtTick(time);
-	noteCounterInfo->tick.value = time >= 0 ? time : 0;
-	noteCounterInfo->timeSeconds.value = playbackSeconds;
-	noteCounterInfo->bpm.value = bpm;
+	NoteFrame f;
+	if (!BeginNoteFrame(f)) return;
 
 	ShaderBind shaderBind(*notesProgram);
 
-	TextureBind noteWhiteBodyBind(*noteWhiteBody, 0);
-	TextureBind noteWhiteTopBind(*noteWhiteTop, 1);
-	TextureBind noteWhiteBottomBind(*noteWhiteBottom, 2);
-	TextureBind noteBlackBodyBind(*noteBlackBody, 3);
-	TextureBind noteBlackTopBind(*noteBlackTop, 4);
-	TextureBind noteBlackBottomBind(*noteBlackBottom, 5);
+	TextureBind noteWhiteBind(*noteWhite, 0);
+	TextureBind noteBlackBind(*noteBlack, 1);
 
 	VertexArrayBind notesVAOBind(*notesVAO);
 	BufferBind notesVBOBind(*notesVBO);
 	BufferBind notesEBOBind(*notesEBO);
 	if (notesIBO) notesIBO->Bind();
 
-	float renderAspectRatio = (float)width / (float)height;
-	float capAspectRatio = (float)noteWhiteTop->width / (float)noteWhiteTop->height;
-	
+	const double noteAreaPx = (double)height * (1.0 - keyboardHeight);
+
 	notesProgram->SetFloat("kbHeight", keyboardHeight);
-	notesProgram->SetFloat("aspectRatio", renderAspectRatio);
-	notesProgram->SetFloat("capHeight", whiteKeyWidth / capAspectRatio * renderAspectRatio);
-	notesProgram->SetFloat("capAspectRatio", capAspectRatio);
+	notesProgram->SetVec2("texSizeWhite", glm::vec2(noteWhite->width, noteWhite->height));
+	notesProgram->SetVec2("texSizeBlack", glm::vec2(noteBlack->width, noteBlack->height));
+	notesProgram->SetVec2("noteToPx", glm::vec2((float)width, (float)noteAreaPx));
 
-	size_t noteID = 0;
-	size_t notesPassed = 0;
-	size_t polyphony = 0;
-	size_t batchCount = 0;
-
-	const double accTime = isTimeBased ? playbackSeconds : time;
-	const double viewRegion = isTimeBased ? (double)renderView->viewTicks / 1000 : (double)renderView->viewTicks;
-	const double invViewRegion = 1.0 / viewRegion;
-	const double invTimeMultiplier = 1.0 / (double)TIME_BASED_MULTIPLIER;
-
-	double targetTick = accTime; if (isTimeBased) targetTick *= TIME_BASED_MULTIPLIER;
-
-	MIDIPlayerConfig* config = app->GetConfig();
-	int keyFirst = config->render.GetKeyFirst();
-	int keyLast = config->render.GetKeyLast();
-
-	for (uint8_t id : kbIDs)
+	// Tallest min height any note gets (Synthesia: crown + heel + 1px, scaled by note width).
+	auto minNotePx = [&](const GPUImage& tex, float keyW)
 	{
-		uint16_t lastTrack = 0;
-		uint8_t lastChannel = 0;
-		uint32_t lastTick = 0;
-		uint32_t lastGate = 0;
-		uint32_t lastNote = 0;
+		const float s = (keyW * width + 2.0f) / tex.width;
+		return tex.height * s + 1.0f;
+	};
+	const double minNote = std::max(minNotePx(*noteWhite, keyWidth[0]), minNotePx(*noteBlack, keyWidth[1]));
 
-		NoteSequence& notesNote = notes[id];
-		const std::vector<NoteBlock>& blocks = seq->noteBlocks[id];
-		if (blocks.empty()) continue;
-
-#pragma region Note block culling
-
-		size_t& blockIndex = startBlockIDs[id];
-		size_t noteBegin = blockIndex * NOTE_BLOCK_SIZE;
-
-		if (lastTime < time)
+	CollectNotes(f,
+		{ .noteAreaPx = noteAreaPx, .yBase = noteAreaPx,
+		  .minVisualPx = minNote * 1.001 }, // slightly high: over-collecting is safe
+		[&](uint8_t id, uint16_t track, uint8_t channel)
 		{
-			while (blockIndex < blocks.size() && blocks[blockIndex].maxBound <= targetTick)
+			keyStates[id].pressed = true;
+			keyStates[id].color = renderSettings.useNativeNoteColors
+				? SampleNativeColor(track, channel, blackArr[id])
+				: colors.GetColor(track, channel);
+		});
+
+	size_t noteID = 0, batchCount = 0;
+	ForEachNote(f, [&](const NoteRef& n)
+		{
+			renderNotes[noteID++] = RenderNoteSynthesia(
+				keyPos[n.id], (float)n.yStart,
+				keyWidth[n.id], (float)(n.yEnd - n.yStart),
+				((renderSettings.useNativeNoteColors ?
+					SampleNativeColor(n.track, n.channel, n.isBlack) :
+					colors.GetColor(n.track, n.channel)) & 0xFFFFFF) | (n.isBlack << 24)
+			);
+
+			if (noteID >= NOTE_BUFFER_SIZE)
 			{
-				++blockIndex;
+				FlushNotes(NOTE_BUFFER_SIZE);
+				if (++batchCount >= NOTES_MAX_BATCHES) { glFlush(); batchCount = 0; }
+				noteID = 0;
 			}
-		}
-		else if (lastTime > time)
-		{
-			while (blockIndex > 0 && blocks[blockIndex - 1].maxBound > targetTick)
-			{
-				--blockIndex;
-			}
-		}
+		});
+	if (noteID != 0) FlushNotes(noteID);
 
-		noteBegin = std::min(notesNote.Size(), blockIndex * NOTE_BLOCK_SIZE);
-		notesPassed += noteBegin;
+	EndNoteFrame(f);
 
-#pragma endregion
-
-		bool isBlack = blackArr[id];
-		size_t numNotes = notesNote.Size();
-
-		size_t i = noteBegin;
-
-		while (i < numNotes)
-		{
-			const size_t blockIndex = i / NOTE_BLOCK_SIZE;
-			const size_t blockEnd = std::min(numNotes, (blockIndex + 1) * NOTE_BLOCK_SIZE);
-
-			const NoteBlock& currBlock = blocks[blockIndex];
-			double blockMin = currBlock.minBound;
-			double blockMax = currBlock.maxBound;
-
-			if (isTimeBased)
-			{
-				blockMin *= invTimeMultiplier;
-				blockMax *= invTimeMultiplier;
-			}
-
-			if (blockMax <= accTime)
-			{
-				notesPassed += blockEnd - i;
-				i = blockEnd;
-				continue;
-			}
-
-			if (blockMin > accTime + viewRegion) break;
-
-			bool beyondView = false;
-
-			for (; i < blockEnd; ++i)
-			{
-				uint32_t nTick = notesNote.tick[i];
-				uint32_t nGate = notesNote.gate[i];
-				uint8_t nNote = notesNote.GetKey(i);
-				uint16_t nTrack = notesNote.GetTrack(i);
-				uint8_t nChannel = notesNote.GetChannel(i);
-
-				double noteStart = (double)nTick;
-				double noteEnd = (double)(nTick + nGate);
-
-				if (isTimeBased)
-				{
-					noteStart *= invTimeMultiplier;
-					noteEnd *= invTimeMultiplier;
-				}
-
-				if (noteStart > accTime + viewRegion)
-				{
-					beyondView = true;
-					break;
-				}
-
-				if (noteEnd <= accTime)
-				{
-					notesPassed++;
-					continue;
-				}
-				if (noteStart <= accTime)
-				{
-					keyStates[nNote].pressed = true;
-					keyStates[nNote].color = renderSettings.useNativeNoteColors ?
-						SampleNativeColor(nTrack, nChannel, isBlack) :
-						colors.GetColor(nTrack, nChannel);
-					notesPassed++;
-					polyphony++;
-				}
-
-				if (id < keyFirst || id > keyLast)
-				{
-					beyondView = true;
-					break;
-				}
-
-				if (lastNote &&
-					nTick == lastTick &&
-					nNote == lastNote &&
-					nChannel == lastChannel &&
-					nTrack == lastTrack &&
-					nGate == lastGate)
-				{
-					continue;
-				}
-
-				lastTick = nTick;
-				lastNote = nNote;
-				lastChannel = nChannel;
-				lastTrack = nTrack;
-				lastGate = nGate;
-
-				float x = keyPos[id];
-				float width = keyWidth[id];
-				float y = (float)((noteStart - accTime) * invViewRegion);
-				float y2 = (float)((noteEnd - accTime) * invViewRegion);
-
-				renderNotes[noteID++] = RenderNoteSynthesia(
-					x, y,
-					width, y2 - y,
-					((renderSettings.useNativeNoteColors ?
-						SampleNativeColor(nTrack, nChannel, isBlack) :
-						colors.GetColor(nTrack, nChannel)) & 0xFFFFFF) | (isBlack << 24)
-				);
-
-				if (noteID >= NOTE_BUFFER_SIZE)
-				{
-					FlushNotes(NOTE_BUFFER_SIZE);
-					batchCount++;
-					if (batchCount >= NOTES_MAX_BATCHES)
-					{
-						glFlush();
-						batchCount = 0;
-					}
-					noteID = 0;
-				}
-			}
-
-			if (beyondView) break;
-		}
-	}
-
-	if (noteID != 0)
-	{
-		FlushNotes(noteID);
-		batchCount++;
-		if (batchCount >= NOTES_MAX_BATCHES)
-		{
-			glFlush();
-			batchCount = 0;
-		}
-	}
-	
-	noteCounterInfo->notesPassed = static_cast<uint64_t>(notesPassed);
-	noteCounterInfo->polyphony = static_cast<uint64_t>(polyphony);
-
-	if (!noteCounterInfo->npsHistory.empty() && playbackSeconds < noteCounterInfo->npsHistory.back().timeSeconds)
-	{
-		noteCounterInfo->npsHistory.clear();
-	}
-
-	noteCounterInfo->npsHistory.push_back({ playbackSeconds, static_cast<uint64_t>(notesPassed) });
-	while (!noteCounterInfo->npsHistory.empty() &&
-		(playbackSeconds - noteCounterInfo->npsHistory.front().timeSeconds) > 1.0)
-	{
-		noteCounterInfo->npsHistory.pop_front();
-	}
-
-	if (!noteCounterInfo->npsHistory.empty())
-	{
-		uint64_t notesOneSecondAgo = noteCounterInfo->npsHistory.front().totalNotes;
-		uint64_t currentNotes = static_cast<uint64_t>(notesPassed);
-
-		if (currentNotes >= notesOneSecondAgo)
-		{
-			noteCounterInfo->notesPerSecond.value = currentNotes - notesOneSecondAgo;
-		}
-		else
-		{
-			noteCounterInfo->notesPerSecond.value = 0;
-		}
-	}
-	else
-	{
-		noteCounterInfo->notesPerSecond = 0;
-	}
-
-	lastTime = time;
+	lastTime = f.tick;
 }
 
 void MIDIRendererSynthesia::RenderOutOfBoundNotes()
 {
 	if (!seq) return;
-	std::vector<NoteSequence>& notes = seq->mergedNotes;
+	auto& notes = seq->mergedNotes;
 	if (notes.empty()) return;
 	auto* renderView = app->GetRenderView();
 	if (!renderView) return;
@@ -1613,7 +1427,7 @@ void MIDIRendererSynthesia::RenderOutOfBoundNotes()
 	BufferBind notesEBOBind(*notesEBO);
 	if (notesIBO) notesIBO->Bind();
 
-	for (uint8_t id : kbIDs)
+	for (size_t id : kbIDs)
 	{
 		if (id >= keyFirst && id <= keyLast) continue;
 
@@ -1750,7 +1564,7 @@ void MIDIRendererSynthesia::GenerateParticles(double deltaTime)
 	}
 }
 
-void MIDIRendererSynthesia::RenderParticles()
+void MIDIRendererSynthesia::RenderParticles(bool haze)
 {
 	int particleTexOffset = 0;
 	if (renderSettings.style == SYNTHESIA_9 || renderSettings.style == SYNTHESIA_10)
@@ -1761,6 +1575,7 @@ void MIDIRendererSynthesia::RenderParticles()
 		particleTexOffset = GLOW_LAYER_COUNT;
 
 	float aspect = (float)width / (float)height;
+	if (!haze)
 	for (auto& particle : keyDebrisParticles)
 	{
 		KeyDebrisParticle* p = dynamic_cast<KeyDebrisParticle*>(particle.get());
@@ -1778,6 +1593,7 @@ void MIDIRendererSynthesia::RenderParticles()
 		PushRotatedQuad(pos.x - sizeX * 0.5f, pos.y - sizeY * 0.5f, sizeX, sizeY, p->rotation, 0, 0, 1, 1, particleTexOffset+LAYER_PARTICLE_DEBRIS);
 	}
 
+	if (!haze)
 	for (auto& particleArr : keySparkParticles)
 	{
 		for (auto& particle : particleArr)
@@ -1795,7 +1611,7 @@ void MIDIRendererSynthesia::RenderParticles()
 			blendCol = Utils::BlendRGBA(blendCol, Utils::PackRGBA(1.0, 1.0, 1.0, 1.0), 0.8);
 
 			float ang = p->rotation / 5.0f;
-			float sizeX = width * p->size * 2.8f;
+			float sizeX = width * p->size * 1.6f;
 			float sizeY = sizeX * aspect;
 
 			if (p->flipped)
@@ -1809,6 +1625,7 @@ void MIDIRendererSynthesia::RenderParticles()
 		}
 	}
 
+	if (haze)
 	for (auto& particleArr : keyHazeParticles)
 	{
 		for (auto& particle : particleArr)
@@ -1823,7 +1640,7 @@ void MIDIRendererSynthesia::RenderParticles()
 			glm::vec2 pos = { left + (right - left) * p->pos.x, keyboardHeight + (right - left) * p->pos.y * aspect };
 			pos.y += keyboardHeight * 0.02f;
 
-			float sizeX = width * 1.8f;
+			float sizeX = width * 1.4f;
 			float sizeY = sizeX * aspect;
 
 			uint32_t alpha = (uint32_t)(std::clamp(p->brightness, 0.0f, 1.0f) * 0.2f * 127.0f) << 24;
@@ -1860,48 +1677,75 @@ void MIDIRendererSynthesia::UpdateParticles(double deltaTime)
 void MIDIRendererSynthesia::RenderOctaveTextOverlays()
 {
 	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-	ImFont* font = Fonts::DefaultFont != nullptr ? Fonts::DefaultFont : ImGui::GetFont();
-	if (font == nullptr) return;
-
-	// ImGui draws at the same resolution the renderer was built for, but keeping this in the
-	// display's coordinate space avoids labels drifting or clipping when the window is resized.
-	const ImVec2 display = ImGui::GetIO().DisplaySize;
-	if (display.x <= 0.0f || display.y <= 0.0f) return;
 
 	MIDIPlayerConfig* config = app->GetConfig();
-	int keyFirst = std::clamp(config->render.GetKeyFirst(), 0, MIDI_KEYS - 1);
-	int keyLast = std::clamp(config->render.GetKeyLast() + 1, 0, MIDI_KEYS);
+	int keyFirst = config->render.GetKeyFirst();
+	int keyLast = config->render.GetKeyLast() + 1;
 
-	for (int k = keyFirst; k < keyLast; ++k)
+
+	for (size_t k = keyFirst; k < keyLast; k++)
 	{
 		if (k % 12 != 0) continue;
 
-		const int octave = (k / 12) - 1;
-		const float left = keyPos[k] * display.x;
-		const float right = (keyPos[k] + keyWidth[k]) * display.x;
-		const float keyPixels = right - left;
-		if (keyPixels < 2.0f) continue;
+		int i = (k / 12) - 1;
 
-		const std::string txt = "C" + std::to_string(octave);
+		float left = keyPos[k];
+		float right = keyPos[k] + keyWidth[k];
 
-		// The C labels are seven white keys apart, so a label may use the width of four keys
-		// without running into the next one. That keeps 128- and 256-key ranges readable.
-		float fontSize = std::clamp(keyPixels * 1.3f, 9.0f, display.y * 0.032f);
-		float textWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, txt.c_str()).x;
-		const float maxWidth = keyPixels * 4.0f;
-		if (textWidth > maxWidth && textWidth > 0.0f)
-			fontSize *= maxWidth / textWidth;
+		float size = 1.2f;
+		float spacing = 0.6;
+		float offset = 0.0f;
+		float textHeight = size;
 
-		textWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, txt.c_str()).x;
-		const float margin = 4.0f;
-		const float center = (left + right) * 0.5f;
-		const float x = std::clamp(center - textWidth * 0.5f, margin, std::max(margin, display.x - textWidth - margin));
-		// Sit on the white-key bottoms; the clamp keeps even the outermost labels on screen.
-		const float y = std::clamp(display.y - fontSize - std::max(2.0f, keyPixels * 0.25f),
-			display.y - fontSize - 2.0f, display.y - fontSize);
+		if (i >= 10)
+		{
+			textHeight = 0.75f * size;
+			spacing = 0.55f;
+			offset = -0.02f;
+		}
 
-		const ImU32 col = k == 5 * 12 ? IM_COL32(0, 0, 0, 190) : IM_COL32(0, 0, 0, 125);
-		drawList->AddText(font, fontSize, ImVec2(x, y), col, txt.c_str());
+		if (i == -1)
+		{
+			textHeight = 0.8f * size;
+			spacing = 0.55f;
+			offset = -0.02f;
+		}
+
+		textHeight *= right - left;
+
+		std::string txt = "C" + std::to_string(i);
+
+		float middle =
+			(right + left) * 0.5f +
+			(right - left) * offset;
+
+		float x = middle * width;
+
+		// scale with key width only (0.5625 keeps the old 1080p look), capped at the 1080p size
+		float fontSize = textHeight * 0.5625f * std::min((float)width, 1920.0f);
+		float offsetY = (right - left) * width * 0.18f;
+		float y = height - offsetY - fontSize;
+
+		ImVec2 textSize = ImGui::CalcTextSize(txt.c_str());
+		float scale = fontSize / ImGui::GetFontSize();
+
+		ImVec2 pos(
+			x - textSize.x * scale * 0.5f,
+			y
+		);
+
+		ImU32 col = IM_COL32(0, 0, 0, 92);
+
+		if (k == 5 * 12)
+			col = IM_COL32(0, 0, 0, 163);
+
+		drawList->AddText(
+			ImGui::GetFont(),
+			fontSize,
+			pos,
+			col,
+			txt.c_str()
+		);
 	}
 }
 
@@ -1913,32 +1757,32 @@ void MIDIRendererSynthesia::RenderSettings()
 	{
 		if (ImGui::BeginTabItem("General"))
 		{
-			BEGIN_SECTION("##sGeneral")
 			{
-				SETUP_SECTION;
+				ForumLayout layout("##sGeneral");
 
-				SECTION_ENTRY(SECTION_LABEL("Synthesia style"),
+				layout.AddField("##synthesiaStyle", "Synthesia style",
+					[&]()
 					{
 						auto style = renderSettings.style;
 						std::string previewText = "";
 
 						switch (style)
 						{
-							case SYNTHESIA_8:
-								previewText = "Synthesia 8";
-								break;
-							case SYNTHESIA_9:
-								previewText = "Synthesia 9";
-								break;
-							case SYNTHESIA_10:
-								previewText = "Synthesia 10";
-								break;
-							case GLOW:
-								previewText = "Glow";
-								break;
+						case SYNTHESIA_8:
+							previewText = "Synthesia 8";
+							break;
+						case SYNTHESIA_9:
+							previewText = "Synthesia 9";
+							break;
+						case SYNTHESIA_10:
+							previewText = "Synthesia 10";
+							break;
+						case GLOW:
+							previewText = "Glow";
+							break;
 						}
 
-						if (ImGui::BeginCombo("##synthesiaStyle", previewText.c_str()))
+						if (ImGui::BeginCombo("", previewText.c_str()))
 						{
 							if (ImGui::Selectable("Synthesia 8", style == SYNTHESIA_8))
 							{
@@ -1950,13 +1794,11 @@ void MIDIRendererSynthesia::RenderSettings()
 								renderSettings.style = SYNTHESIA_9;
 								UpdateStyle();
 							}
-
 							if (ImGui::Selectable("Synthesia 10", style == SYNTHESIA_10))
 							{
 								renderSettings.style = SYNTHESIA_10;
 								UpdateStyle();
 							}
-
 							if (ImGui::Selectable("Glow", style == GLOW))
 							{
 								renderSettings.style = GLOW;
@@ -1967,65 +1809,58 @@ void MIDIRendererSynthesia::RenderSettings()
 						}
 					});
 
-				SECTION_ENTRY(
-					TABLE_LABEL_TOOLTIP("Banner scale",
-						"Scales the opening Synthesia title bar and title. The bar stays full-width; "
-						"1.00x matches the reference."),
-					ImGui::SliderFloat("##synthBannerScale", &config->banner.synthesiaScale,
-						MIN_SYNTHESIA_BANNER_SCALE, MAX_SYNTHESIA_BANNER_SCALE, "%.2fx");
-				);
-
-				SECTION_ENTRY(TABLE_LABEL_TOOLTIP("Native note colors", "Uses built-in synthesia colors instead of the color palette shared between renderers."),
+				layout.AddFieldWithTooltip("##nativeCols", "Native note colors",
+					"Uses built-in synthesia colors instead of the color palette shared between renderers.",
+					[&]()
 					{
-						if (ImGui::Checkbox("##nativeCols", &renderSettings.useNativeNoteColors))
+						if (ImGui::Checkbox("", &renderSettings.useNativeNoteColors))
 						{
 							ShaderBind shaderBind(*notesProgram);
 							notesProgram->SetInt("nativeColors", renderSettings.useNativeNoteColors ? 1 : 0);
 						}
 					});
 
-				SECTION_ENTRY(SECTION_LABEL("Out-of-bound notes"),
+				layout.AddField("##oobNotes", "Out-of-bound notes",
+					[&]()
 					{
-						ImGui::Checkbox("##oobNotes", &renderSettings.showOutOfBoundNotes);
+						ImGui::Checkbox("", &renderSettings.showOutOfBoundNotes);
 					});
 
-				SECTION_ENTRY(SECTION_LABEL("Background"),
+				layout.AddField("##background", "Background",
+					[&]()
 					{
-						ImGui::Checkbox("##background", &renderSettings.renderBackground);
+						ImGui::Checkbox("", &renderSettings.renderBackground);
 					});
-
-				SECTION_ENTRY(SECTION_LABEL(app->GetLocalization()->Get("renderer.synthesia.keyOctaves", "Key octave labels").c_str()),
-					{
-						ImGui::Checkbox("##keyOctavesGeneral", &renderSettings.showKeyOctaves);
-					});
-
-				END_SECTION;
 			}
 
 			ImGui::EndTabItem();
 		}
+
 		if (ImGui::BeginTabItem("Keyboard"))
 		{
-			BEGIN_SECTION("##sKeyboard")
 			{
-				SETUP_SECTION;
-				SECTION_ENTRY(SECTION_LABEL("Key sparkles"),
+				ForumLayout layout("##sKeyboard");
+
+				layout.AddField("##keySpark", "Key sparkles",
+					[&]()
 					{
-						ImGui::Checkbox("##keySpark", &renderSettings.renderKeySparkle);
+						ImGui::Checkbox("", &renderSettings.renderKeySparkle);
 					});
-				SECTION_ENTRY(SECTION_LABEL("Bar color"),
+
+				layout.AddField("##barColor", "Bar color",
+					[&]()
 					{
 						ImVec4 barColor = config->render.GetBarColor();
-						if (ImGui::ColorEdit3("##barColor", &barColor.x))
+						if (ImGui::ColorEdit3("", &barColor.x))
 						{
 							config->render.SetBarColor(barColor.x, barColor.y, barColor.z);
 						}
 					});
-				END_SECTION;
 			}
 
 			ImGui::EndTabItem();
 		}
+
 		RenderStyleSettings();
 
 		ImGui::EndTabBar();
@@ -2038,6 +1873,24 @@ void MIDIRendererSynthesia::RenderStyleSettings()
 {
 	switch (renderSettings.style)
 	{
+	case SYNTHESIA_9:
+	{
+		if (ImGui::BeginTabItem("Synthesia 9"))
+		{
+			{
+				ForumLayout layout("##sStyle");
+
+				layout.AddField("##keyOctaves", "Key octaves",
+					[&]()
+					{
+						ImGui::Checkbox("", &renderSettings.showKeyOctaves);
+					});
+			}
+
+			ImGui::EndTabItem();
+		}
+		break;
+	}
 	case SYNTHESIA_10:
 		break;
 	default:
@@ -2077,14 +1930,14 @@ void MIDIRendererSynthesia::LoadSettings(const YAML::Node& node)
 	if (!node) return;
 
 	int styleInt;
-	LOAD_VAL(node, "style", styleInt);
+	LoadValue(node, "style", styleInt);
 	renderSettings.style = static_cast<SynthesiaStyle>(styleInt);
 
-	LOAD_VAL(node, "nativeColors", renderSettings.useNativeNoteColors);
-	LOAD_VAL(node, "oobNotes", renderSettings.showOutOfBoundNotes);
-	LOAD_VAL(node, "keySparkle", renderSettings.renderKeySparkle);
-	LOAD_VAL(node, "background", renderSettings.renderBackground);
-	LOAD_VAL(node, "keyOctaves", renderSettings.showKeyOctaves);
+	LoadValue(node, "nativeColors", renderSettings.useNativeNoteColors);
+	LoadValue(node, "oobNotes", renderSettings.showOutOfBoundNotes);
+	LoadValue(node, "keySparkle", renderSettings.renderKeySparkle);
+	LoadValue(node, "background", renderSettings.renderBackground);
+	LoadValue(node, "keyOctaves", renderSettings.showKeyOctaves);
 
 	UpdateStyle();
 }

@@ -4,6 +4,7 @@
 #include "../Events/NoteEvent.h"
 #include "MIDI/TempoMap.h"
 #include "MIDI/MIDIDefs.h"
+#include <atomic>
 #include <vector>
 #include <algorithm>
 #include <iterator>
@@ -47,9 +48,10 @@ public:
     }
 
     template <typename T>
-    static std::vector<T> FlattenSequence(std::vector<std::vector<T>>&& tracks)
+    static std::vector<T> FlattenSequence(std::vector<std::vector<T>>&& tracks, size_t* outProcessed = nullptr)
     {
         static_assert(std::is_base_of_v<MIDIEvent, T>, "T must derive from MIDIEvent.");
+        if (outProcessed) (*outProcessed) = 0;
 
         if (tracks.empty()) return {};
         if (tracks.size() == 1) return std::move(tracks[0]);
@@ -95,6 +97,8 @@ public:
             TrackHead& head = heap.back();
 
             result.emplace_back(std::move(*head.ptr));
+            if (outProcessed) (*outProcessed)++;
+
             head.ptr++;
 
             if (head.ptr != head.end)
@@ -103,6 +107,7 @@ public:
                 heap.pop_back();
         }
 
+        std::vector<std::vector<T>>().swap(tracks);
         return result;
     }
 
@@ -127,70 +132,12 @@ public:
         }
     }
 
-    // static std::vector<std::vector<NoteEvent>> DistributeNotes(std::vector<NoteEvent>&& notes);
-    static NoteSequence FlattenSequence(std::vector<NoteSequence>&& tracks);
-    static std::vector<NoteSequence> DistributeNotes(NoteSequence&& notes);
-
-    // Merge the tick-ordered tracks and split them per key in one pass. Doing the split during
-    // the merge saves building and then re-reading a whole-file note sequence.
-    static std::vector<NoteSequence> MergeAndDistribute(std::vector<NoteSequence>&& tracks);
-
-    // Merge the tracks inside tick windows: each window is filled on its own thread into exact
-    // per-key buffers, so no heap is shared between keys and nothing is reallocated.
-    // `deduplicatedNotes`, when given, receives the number of identical notes collapsed while
-    // the per-key lists are finalized. The collapse is part of the parallel sort so it costs no
-    // extra serial pass over every note.
-    // Reads the track store without consuming it, so a packed sequence can be converted to the
-    // per-key layout while the packed renderer still draws from the same notes.
-    static std::vector<NoteSequence> WindowedMergeAndDistribute(const std::vector<NoteSequence>& tracks, uint32_t maxTickHint = 0, size_t* deduplicatedNotes = nullptr);
-
-    // Notes with the same tick, gate and key are the same rectangle: layered black MIDIs repeat
-    // them by the million. Keeping one changes neither the sound nor the picture, and gives the
-    // renderer far fewer quads to build.
-    static size_t DeduplicateNotes(NoteSequence& notes)
-    {
-        const size_t count = notes.Size();
-        if (count < 2) return 0;
-
-        size_t kept = 0;
-        size_t removed = 0;
-
-        for (size_t i = 0; i < count; i++)
-        {
-            // packed carries the key, velocity, channel and track, so only notes that are
-            // identical in every way are merged; a different instrument is left alone.
-            if (kept > 0
-                && notes.tick[kept - 1] == notes.tick[i]
-                && notes.gate[kept - 1] == notes.gate[i]
-                && notes.packed[kept - 1] == notes.packed[i])
-            {
-                removed++;
-                continue;
-            }
-
-            if (kept != i)
-            {
-                notes.tick[kept] = notes.tick[i];
-                notes.gate[kept] = notes.gate[i];
-                notes.packed[kept] = notes.packed[i];
-            }
-            kept++;
-        }
-
-        if (removed > 0)
-            notes.Resize(kept);
-
-        return removed;
-    }
-
-    static size_t DeduplicateAll(std::vector<NoteSequence>& sequences)
-    {
-        size_t removed = 0;
-        for (NoteSequence& notes : sequences)
-            removed += DeduplicateNotes(notes);
-
-        return removed;
-    }
+    static NoteSequence FlattenSequence(std::vector<NoteSequence>&& tracks, size_t* outProcessed = nullptr);
+    static std::array<NoteSequence, MIDI_KEYS> DistributeNotes(NoteSequence&& notes, size_t* outNotesProcessed = nullptr);
+    
+    // static std::vector<NoteSequence> MergeAndDistribute(std::vector<NoteSequence>&& tracks);
+    static std::array<NoteSequence, MIDI_KEYS> WindowedMergeAndDistribute(
+        const std::vector<NoteSequence>& tracks, std::atomic<size_t>* outNotesProcessed = nullptr);
 
     static void ApplyTempoEvents(uint16_t ppq, TempoMap* tempoMap, NoteSequence& notes);
 };

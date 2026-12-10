@@ -5,9 +5,7 @@
 #include <filesystem>
 #include <string>
 
-// A whole file mapped read-only into the address space. The loader parses every track straight out
-// of this view, so nothing is copied through a stream and worker threads never share a file
-// position. Pages are faulted in on demand; Prefetch() asks the OS to start reading them up front.
+// memory-mapped file
 class MappedFile
 {
 public:
@@ -24,7 +22,7 @@ public:
 	size_t Size() const { return size; }
 	bool IsOpen() const { return data != nullptr; }
 
-	// Best effort: a hint to the OS, not a guarantee that the pages are resident.
+	// hints to the OS, doesn't guarantee resident pages
 	void Prefetch() const;
 
 private:

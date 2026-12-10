@@ -1,17 +1,23 @@
 #pragma once
 
-#include "App/MIDIApp.h"
 #include "App/UI/Dialog.h"
-#include "App/UI/Themes/Themes.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+class MIDIApp;
+class MIDISequence;
 
 class SettingsDialog : public Dialog
 {
 public:
-	SettingsDialog(MIDIApp* app) : Dialog("settingsDialog"), app(app) {}
-	const char* GetTitle() override { return "Settings"; }
+	SettingsDialog(MIDIApp* app);
+	const char* GetTitleTranslationKey() override { return "dialog.settings.title"; }
 	void DrawContent() override;
-	ImVec2 GetInitialSize() override { return ImVec2(760.0f, 650.0f); }
-	ImGuiWindowFlags GetWindowFlags() override { return ImGuiWindowFlags_NoSavedSettings; }
+	ImVec2 GetInitialSize() override { return ImVec2(880.0f, 700.0f); }
+	void OnOpen() override;
+	// ImGuiWindowFlags GetWindowFlags() override { return ImGuiWindowFlags_NoSavedSettings; }
 private:
 	MIDIApp* app;
 
@@ -19,28 +25,31 @@ private:
 	void DrawVisualTab();
 	void DrawAudioTab();
 	void DrawMIDITab();
+
+	// MOD tab: the note farming multiplier. The Graph overlay lives on the Counter & Stats
+	// page and the .CJCMCG counter source on the MIDI tab.
 	void DrawModTab();
-	void DrawCrashReportsTab();
+	void DrawMultiplierPanel();
+	void DrawGraphPanel();
+	void DrawCounterSourcePanel();
 
-	// Pushes the crash-report settings into the reporter (and optionally straight to disk, since a
-	// crash means the usual save-on-exit never runs).
-	void ApplyCrashConfiguration(bool saveNow);
+	// The counter can't show more digits than this, so both the multiplier box and the target
+	// solver refuse anything longer.
+	static constexpr std::size_t MAX_COUNTER_DIGITS = 400;
 
-	// Note counts per track of the loaded MIDI. Counting them walks the whole note data, so the
-	// result is cached until a different sequence shows up.
-	const std::vector<uint64_t>& TrackNoteTotals(const MIDISequence* sequence);
-	const MIDISequence* trackTotalsSequence = nullptr;
-	std::vector<uint64_t> trackNoteTotals{};
-
-	// Editable buffer for the custom multiplier field; refreshed from the config while the
-	// field isn't focused so preset clicks show up immediately.
+	// While a field is being edited it must keep the user's text, not the value the config
+	// normalised, or every keystroke would fight the writer.
 	char multiplierInput[512] = "";
-	bool multiplierInputActive = false;
-
-	// "Target note count" field: type a count and the multiplier is solved for the loaded MIDI.
 	char multiplierTargetInput[512] = "";
+	bool multiplierInputActive = false;
 	bool multiplierTargetActive = false;
 
-	std::string crashLogMessage;
+	// Per-track note totals for the multiplier's track list. Counting walks all the note data, so
+	// they are cached until a different MIDI is loaded.
+	const MIDISequence* trackTotalsSequence = nullptr;
+	std::vector<uint64_t> trackNoteTotals;
+	const std::vector<uint64_t>& TrackNoteTotals(const MIDISequence* sequence);
 
+	static std::string ParseCount(const char* text);
+	static std::string PrettyDigits(const std::string& digits);
 };

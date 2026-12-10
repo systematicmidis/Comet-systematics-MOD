@@ -9,7 +9,7 @@
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
-#include <Windows.h>
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -75,7 +75,7 @@ bool MappedFile::Open(const std::filesystem::path& path, std::string& error)
 		return false;
 	}
 
-	struct stat st{};
+	struct stat st {};
 	if (fstat(fd, &st) != 0 || st.st_size <= 0)
 	{
 		::close(fd);

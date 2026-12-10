@@ -7,22 +7,24 @@
 #include "Dialog/MessageDialog.h"
 #include "Dialog/UpdateDialog.h"
 #include "Dialog/ArchiveEntryDialog.h"
+#include "Dialog/LoadReportDialog.h"
+#include "Dialog/WhatsNewDialog.h"
+#include "Utils.h"
+#include <filesystem>
 #include "IO/ArchiveLoader.h"
 #include "imgui.h"
-#include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
 #include "Render/Renderer/PrimitiveShaders.h"
 #include "Fonts.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
 #include "nfd.h"
 #include "Comet.h"
 #include "UI/Themes/Themes.h"
 #include "Config/MIDIPlayerConfig.h"
 #include "UpdateChecker.h"
 #include "App/Localization/Localization.h"
-#include "Telemetry/CrashReporter.h"
-#include <filesystem>
-#include <sstream>
+#include <format>
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -31,55 +33,64 @@
 
 #include "icon32.hpp"
 
+#include "Debug/Logger.h"
+
 namespace
 {
-	// The GL strings identify the GPU and driver, which is often where renderer crashes live.
-	void ReportGraphicsInfo()
-	{
-		auto glString = [](GLenum name) -> std::string
-		{
-			const GLubyte* value = glGetString(name);
-			return value ? std::string(reinterpret_cast<const char*>(value)) : std::string();
-		};
-
-		CrashReporter::SetGraphicsInfo(glString(GL_VENDOR), glString(GL_RENDERER),
-			glString(GL_VERSION), glString(GL_SHADING_LANGUAGE_VERSION));
-	}
+	// REFACTOR: one caller per translation unit, matching the WindowSystem/Localization convention.
+	static inline Logger::LogCaller logger = Logger::GetCaller("MainWindow");
 }
 
 MainWindow::MainWindow(const char* title)
 {
-	this->updateChecker = std::make_unique<UpdateChecker>();
-
 	this->title = std::string(title);
-	InitializeApp();
-	InitializeDialogs();
-	InitializeUI();
+	// REFACTOR: one Debug line per construction step so a hung/failed startup can be localised.
+	logger.Debug("MainWindow init: update checker");
+	updateChecker = std::make_unique<UpdateChecker>();
+	logger.Debug("MainWindow init: MIDIApp");
+	midiApp = std::make_unique<MIDIApp>(this);
 
-	if (!InitializeGLFW())
+	// glfw + GL + glad + ImGui context + backends all happen inside OpenWindow
+	MIDIPlayerConfig* cfg = midiApp->GetConfig();
+	WindowState state;
+	state.title = this->title;
+	state.width = cfg->render.GetWidth();
+	state.height = cfg->render.GetHeight();
+	state.rootPanel = false; // the renderer owns the main framebuffer
+
+	logger.Debug("MainWindow init: opening the main window (GLFW + GL + glad + ImGui)");
+	mainWindow = windowSystem.OpenWindow(std::move(state));
+	if (!mainWindow)
 	{
-		std::cerr << "Failed to initialize GLFW for main window" << std::endl;
+		// REFACTOR: was an stderr print; routed through the logger like every other startup failure.
+		logger.Error("Failed to create the main window - startup aborted");
 		return;
 	}
+	mainWindow->SetOnResize([this](int w, int h) { midiApp->OnResize(w, h); });
+	mainWindow->SetOnDrop([this](const std::vector<std::string>& files) {
+		// Dropping a song on the window opens it, exactly like File > Open. A drop while a
+		// video is rendering is ignored so it can't replace the song being rendered.
+		if (files.empty() || !midiApp || midiApp->IsRendering()) return;
+		LoadMIDIFile(files.front());
+		});
 
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
+	// these need a current ImGui context, which now exists
+	logger.Debug("MainWindow init: themes");
 	CometDefaultThemes::InitializeDefaultThemes();
 	InitializeTheme();
-	// load fonts here
-	midiApp->BuildFontAtlas();
-	ImGuiIO& io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;       // Enable Keyboard Controls
-	
-	ImGui_ImplGlfw_InitForOpenGL(window, true);
-	ImGui_ImplOpenGL3_Init(glslVersion.empty() ? nullptr : glslVersion.c_str());
+	logger.Debug("MainWindow init: font atlas");
+	midiApp->BuildFontAtlas(); // builds into the shared atlas (main context is current)
 
+	logger.Debug("MainWindow init: dialogs");
+	InitializeDialogs();
+	logger.Debug("MainWindow init: menu bar");
+	BuildMenuBar();
+	logger.Debug("MainWindow init: app resources");
 	InitializeAppResources();
 
-	ReportGraphicsInfo();
-
 #ifdef COMET_DEBUG
-	std::cout << "GL version: " << glGetString(GL_VERSION) << std::endl;
+	// REFACTOR: replaces a raw stdout print; Debug verbosity is now controlled by Logger::Threshold().
+	logger.Debug("GL version: {}", reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 #endif
 
 	PostInit();
@@ -87,32 +98,39 @@ MainWindow::MainWindow(const char* title)
 
 MainWindow::~MainWindow()
 {
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplGlfw_Shutdown();
-	ImGui::DestroyContext();
-	if (window)
+	if (mainWindow)
 	{
-		glfwDestroyWindow(window);
+		mainWindow->SetOnResize(nullptr);
+		mainWindow->SetOnDrop(nullptr);
+		mainWindow->MakeCurrent(); // midiApp's GL objects are freed right after this body
 	}
-	glfwTerminate();
 }
 
 void MainWindow::InitializeDialogs()
 {
-	dialogManager.RegisterDialog<DiagnosisDialog>(midiApp.get());
-	dialogManager.RegisterDialog<LoadingDialog>(midiApp.get());
-	dialogManager.RegisterDialog<RenderVideoDialog>(midiApp.get());
-	dialogManager.RegisterDialog<SettingsDialog>(midiApp.get());
-	dialogManager.RegisterDialog<MessageDialog>();
-	dialogManager.RegisterDialog<UpdateDialog>(this->updateChecker.get());
-	dialogManager.RegisterDialog<ArchiveEntryDialog>(this);
+	diagnosisDialog = std::make_unique<DiagnosisDialog>(midiApp.get());
+	loadingDialog = std::make_unique<LoadingDialog>(midiApp.get());
+	renderVideoDialog = std::make_unique<RenderVideoDialog>(midiApp.get());
+	settingsDialog = std::make_unique<SettingsDialog>(midiApp.get());
+	messageDialog = std::make_unique<MessageDialog>(midiApp->GetLocalization());
+	updateDialog = std::make_unique<UpdateDialog>(updateChecker.get(), midiApp->GetLocalization());
+	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this, midiApp->GetLocalization());
+	loadReportDialog = std::make_unique<LoadReportDialog>(midiApp.get());
+	whatsNewDialog = std::make_unique<WhatsNewDialog>(midiApp->GetLocalization());
+
+	for (Dialog* d : std::initializer_list<Dialog*>{
+		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
+		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get(),
+		loadReportDialog.get(), whatsNewDialog.get() })
+	{
+		d->Attach(&windowSystem, mainWindow);
+	}
 }
 
 void MainWindow::OpenMIDIDialog()
 {
 	std::string outPath;
-	// The CJCMCG chart is handled by the Settings MIDI tab. Archives and compressed MIDIs are
-	// accepted too; the loader picks the MIDI inside them.
+	// Archives and compressed MIDIs are accepted too; the loader picks the MIDI inside them.
 	Utils::ChooseFile(outPath, "mid,midi,kar,7z,001,zip,xz,lzma,gz,bz2,bzip2,zst,zstd,lz4,rar,r00,tar,tgz,tbz,tbz2,txz,cab");
 	if (outPath.empty()) return;
 	LoadMIDIFile(outPath);
@@ -127,253 +145,438 @@ void MainWindow::LoadMIDIFile(const std::string& path, const std::string& archiv
 {
 	if (path.empty() || !midiApp) return;
 
-	// Resolve the song's entry before the large-file check. A container with several named songs
-	// would otherwise load whichever happened to be largest, so ask once before the loading dialog
-	// and before a load can race the picker. A single-song archive has no picker, but its entry
-	// still names the song better than the archive's own file name does.
-	std::string entry = archiveEntry;
-	if (entry.empty())
+	// The song's entry has to be known before loading starts. A container with several named
+	// songs asks which one, instead of loading whichever happened to be largest.
+	if (!archiveEntry.empty())
 	{
-		std::string archiveError;
-		auto entries = ArchiveLoader::ListMidiEntries(path, &archiveError);
-		if (entries.size() > 1)
+		StartLoad(path, archiveEntry);
+		return;
+	}
+
+	if (loadScan)
+	{
+		// The previous archive is still being listed. Reading another archive at the same
+		// time would make both slower, so this request runs when that one is done.
+		queuedLoadPath = path;
+		return;
+	}
+
+	if (!ArchiveLoader::IsArchive(Utils::PathFromUtf8(path)))
+	{
+		StartLoad(path, std::string());
+		return;
+	}
+
+	StartEntryScan(path);
+}
+
+void MainWindow::StartLoad(const std::string& path, const std::string& entry)
+{
+	this->midiApp->LoadMIDI(path.c_str(), entry);
+
+	// A file edited elsewhere is loaded again when it changes, so the next save doesn't need
+	// Comet to be restarted.
+	lastLoadPath = path;
+	lastLoadEntry = entry;
+
+	std::error_code ec;
+	const auto writeTime = std::filesystem::last_write_time(Utils::PathFromUtf8(path), ec);
+	hasLastLoadWriteTime = !ec;
+	lastLoadWriteTime = writeTime;
+
+	// A batch render doesn't want its dialog to pop up for every file.
+	if (loadingDialog && !isBatchRunning)
+		loadingDialog->Open();
+}
+
+void MainWindow::StartEntryScan(const std::string& path)
+{
+	auto scan = std::make_shared<LoadScan>();
+	loadScan = scan;
+	loadScanPath = path;
+
+	// Listing a big archive can take seconds, and it used to freeze the window while it ran.
+	// The worker fills the list while the UI keeps drawing, and PollEntryScan continues.
+	std::thread([scan, path]() {
+		scan->entries = ArchiveLoader::ListMidiEntries(Utils::PathFromUtf8(path), &scan->error);
+		scan->done.store(true);
+	}).detach();
+
+	const auto scanNameU8 = Utils::PathFromUtf8(path).filename().u8string();
+	SetTitleInfo("Scanning " + std::string(scanNameU8.begin(), scanNameU8.end()) + "...");
+}
+
+void MainWindow::PollEntryScan()
+{
+	if (!loadScan || !loadScan->done.load())
+		return;
+
+	auto scan = loadScan;
+	loadScan = nullptr;
+
+	const std::string path = loadScanPath;
+	loadScanPath.clear();
+
+	if (!scan->error.empty() && scan->entries.empty())
+		std::cerr << "Could not list the MIDIs in the archive: " << scan->error << std::endl;
+
+	if (scan->entries.size() > 1 && archiveEntryDialog)
+	{
+		SetTitleInfo(midiApp->GetLastLoadedMIDIName());
+		archiveEntryDialog->Open(path, std::move(scan->entries));
+	}
+	else if (scan->entries.size() == 1)
+	{
+		StartLoad(path, scan->entries.front().name);
+	}
+	else
+	{
+		StartLoad(path, std::string());
+	}
+
+	// A load asked for while this list was being read runs now, with its own scan.
+	if (!queuedLoadPath.empty())
+	{
+		const std::string queued = std::move(queuedLoadPath);
+		queuedLoadPath.clear();
+		LoadMIDIFile(queued);
+	}
+}
+
+void MainWindow::ReloadMIDIFile()
+{
+	// Reloading while a load or a render is already running would fight that work.
+	if (lastLoadPath.empty() || midiApp->IsLoading() || midiApp->IsRendering())
+		return;
+
+	std::cout << "Reloading " << lastLoadPath << std::endl;
+	LoadMIDIFile(lastLoadPath, lastLoadEntry);
+}
+
+void MainWindow::CheckForFileChanges()
+{
+	// Hot reload: a file saved from an editor is loaded again, so the window keeps showing
+	// what the file says without Comet being restarted.
+	if (!hasLastLoadWriteTime || lastLoadPath.empty()) return;
+	if (isBatchRunning || loadScan) return;
+	if (midiApp->IsLoading() || midiApp->IsRendering()) return;
+
+	const double now = Utils::GetCurrTime<std::chrono::milliseconds>() / 1000.0;
+	if (now < nextLoadFileCheck) return;
+	nextLoadFileCheck = now + 0.5;
+
+	std::error_code ec;
+	const auto writeTime = std::filesystem::last_write_time(Utils::PathFromUtf8(lastLoadPath), ec);
+	if (ec)
+	{
+		hasLastLoadWriteTime = false;
+		return;
+	}
+
+	if (writeTime == lastLoadWriteTime)
+		return;
+
+	std::cout << "The loaded file changed on disk; reloading it." << std::endl;
+	LoadMIDIFile(lastLoadPath, lastLoadEntry);
+}
+
+void MainWindow::PrepareBatchRender()
+{
+	batchRenderSettings = RenderSettings{};
+	if (options.renderWidth > 0) batchRenderSettings.width = options.renderWidth;
+	if (options.renderHeight > 0) batchRenderSettings.height = options.renderHeight;
+	if (options.renderFPS > 0) batchRenderSettings.fps = options.renderFPS;
+
+	const bool singleFile = options.renderInputs.size() == 1 &&
+		Utils::PathFromUtf8(options.renderOutput).has_extension();
+	const std::filesystem::path output = Utils::PathFromUtf8(options.renderOutput);
+
+	if (!singleFile)
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(output, ec);
+		if (ec)
 		{
-			if (auto* picker = this->dialogManager.GetDialog<ArchiveEntryDialog>())
-			{
-				picker->Open(path, entries);
-				return;
-			}
-		}
-		else if (entries.size() == 1)
-		{
-			entry = entries.front().name;
+			std::cerr << "Could not create the output folder " << options.renderOutput << " ("
+				<< ec.message() << ")." << std::endl;
+			mainWindow->Close();
+			return;
 		}
 	}
 
-	this->midiApp->LoadMIDI(path.c_str(), entry);
-	if (auto* loading = this->dialogManager.GetDialog<LoadingDialog>())
-		loading->Open();
+	for (const std::string& input : options.renderInputs)
+	{
+		RenderJob job;
+		job.input = input;
+		if (singleFile)
+			job.output = options.renderOutput;
+		else
+		{
+			const auto stemU8 = Utils::PathFromUtf8(input).stem().u8string();
+			const std::string stem(stemU8.begin(), stemU8.end());
+			const auto outputU8 = (output / Utils::PathFromUtf8(stem + ".mp4")).u8string();
+			job.output = std::string(outputU8.begin(), outputU8.end());
+		}
+		batchJobs.push_back(std::move(job));
+	}
+
+	if (batchJobs.empty())
+	{
+		mainWindow->Close();
+		return;
+	}
+
+	// The window only gives the renderer a GL context; hiding it lets a batch run without
+	// taking over the desktop.
+	if (options.headless)
+		glfwHideWindow(mainWindow->Handle());
+
+	isBatchRunning = true;
+	batchJobIndex = 0;
+
+	std::cout << "Rendering " << batchJobs.size() << " MIDI file(s)." << std::endl;
+	StartNextBatchJob();
 }
 
-void MainWindow::InitializeUI()
+void MainWindow::StartNextBatchJob()
 {
-	BuildMenuBar();
+	if (batchJobIndex >= batchJobs.size())
+	{
+		std::cout << "Rendered " << batchJobs.size() << " MIDI file(s)." << std::endl;
+		isBatchRunning = false;
+		mainWindow->Close();
+		return;
+	}
+
+	const RenderJob& job = batchJobs[batchJobIndex];
+	std::cout << "[" << (batchJobIndex + 1) << "/" << batchJobs.size() << "] " << job.input << std::endl;
+
+	batchWaitingForLoad = true;
+	StartLoad(job.input, job.entry);
+}
+
+void MainWindow::UpdateBatchRender()
+{
+	if (!isBatchRunning) return;
+
+	if (batchWaitingForLoad)
+	{
+		if (midiApp->IsLoading() || loadScan) return;
+
+		// A load that just finished is applied here, so this check sees its sequence
+		// instead of waiting for the next frame.
+		midiApp->UpdatePendingSequence();
+
+		if (!midiApp->hasSequence)
+		{
+			std::cerr << "Skipping " << batchJobs[batchJobIndex].input
+				<< ": it could not be loaded.";
+			const std::string loadError = midiApp->TakeLoadError();
+			if (!loadError.empty()) std::cerr << ' ' << loadError;
+			std::cerr << std::endl;
+			batchWaitingForLoad = false;
+			batchJobIndex++;
+			StartNextBatchJob();
+			return;
+		}
+
+		batchWaitingForLoad = false;
+
+		RenderSettings settings = batchRenderSettings;
+		settings.outputPath = batchJobs[batchJobIndex].output;
+
+		const auto extensionU8 = settings.outputPath.extension().u8string();
+		const std::string extension(extensionU8.begin(), extensionU8.end());
+		if (Utils::EqualsIgnoreCase(extension, ".mov"))
+			settings.outputFormat = RenderOutputFormat::MOV;
+		else if (Utils::EqualsIgnoreCase(extension, ".avi"))
+			settings.outputFormat = RenderOutputFormat::AVI;
+		else
+			settings.outputFormat = RenderOutputFormat::MP4;
+
+		std::cout << "Rendering to " << settings.outputPath << std::endl;
+		midiApp->RenderMIDIVideo(settings);
+		return;
+	}
+
+	if (midiApp->IsRendering()) return;
+
+	// The render finished; the next file starts on the next frame.
+	batchJobIndex++;
+	StartNextBatchJob();
 }
 
 void MainWindow::BuildMenuBar()
 {
-	menuBuilder.Clear();
+	menuBuilder = MenuBuilder();
 
 	Localization* localization = midiApp->GetLocalization();
 
 	SubMenu& fileMenu = menuBuilder.CreateMenu(TRANSLATE("menu.file"));
-	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.open"), [this]() { this->OpenMIDIDialog(); }));
+	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.open"), [this]() {
+		this->OpenMIDIDialog();
+		}));
+	fileMenu.AddItem(new MenuButton("Reload", [this]() {
+		this->ReloadMIDIFile();
+		}));
+	fileMenu.AddItem(new MenuButton("Load report", [this]() {
+		if (this->loadReportDialog) this->loadReportDialog->Open();
+		}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.render"), [this]() {
-		this->dialogManager.GetDialog<RenderVideoDialog>()->Open();
-	}));
-	// fileMenu.AddItem(new MenuButton("Play without Render..."));
+		this->renderVideoDialog->Open();
+		}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.diagnose"), [this]() {
-		this->dialogManager.GetDialog<DiagnosisDialog>()->Open();
-	}));
+		this->diagnosisDialog->Open();
+		}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.screenshot"), [this]() {
 		std::cout << "Will be implemented soon" << std::endl;
-	}));
-	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.quit"), [this]() { glfwSetWindowShouldClose(window, GLFW_TRUE); }));
+		}));
+	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.quit"), [this]() { mainWindow->Close(); }));
 
 	SubMenu& playMenu = menuBuilder.CreateMenu(TRANSLATE("menu.play"));
 	playMenu.AddItem(new MenuButton(TRANSLATE("menu.play.stop"), [this]() {
 		auto timer = midiApp->GetTimer();
 		timer->Stop();
-	}));
+		}));
 	playMenu.AddItem(new MenuButton(TRANSLATE("menu.play.unload"), [this]() {
 		auto timer = midiApp->GetTimer();
 		timer->Stop();
 		midiApp->UnloadMIDI();
-	}));
+		}));
 
 	SubMenu& viewMenu = menuBuilder.CreateMenu(TRANSLATE("menu.view"));
 	viewMenu.AddItem(new MenuCheckbox(TRANSLATE("menu.view.counter"), &(midiApp->GetConfig()->render.showCounter)));
 
 	SubMenu& optionMenu = menuBuilder.CreateMenu(TRANSLATE("menu.options"));
 	optionMenu.AddItem(new MenuButton(TRANSLATE("menu.options.settings"), [this]() {
-		this->dialogManager.GetDialog<SettingsDialog>()->Open();
-	}));
+		this->settingsDialog->Open();
+		}));
 	SubMenu& helpMenu = menuBuilder.CreateMenu(TRANSLATE("menu.help"));
+	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.whatsnew"), [this]() {
+		if (this->whatsNewDialog) this->whatsNewDialog->Open();
+		}));
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.kofi"), [this]() {
 		Utils::OpenURL("https://ko-fi.com/ponluxime");
-	}));
-	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this]() {
-		auto* updateDlg = this->dialogManager.GetDialog<UpdateDialog>();
-		if (updateDlg) updateDlg->Open();
-	}));
-}
-
-bool MainWindow::InitializeGLFW()
-{
-	if (!glfwInit())
-	{
-		std::cerr << "Failed to initialize GLFW" << std::endl;
-		return false;
-	}
-
-	MIDIPlayerConfig* cfg = midiApp->GetConfig();
-	int width = cfg->render.GetWidth(), height = cfg->render.GetHeight();
-
-	// Try the highest context first; the first one the driver accepts wins. This keeps the
-	// faster 4.x path on current drivers while still starting on older integrated GPUs.
-	struct GLVersionAttempt { int major, minor; };
-	static constexpr GLVersionAttempt attempts[] = {
-		{ 4, 3 }, { 4, 2 }, { 4, 1 }, { 4, 0 }, { 3, 3 }
-	};
-
-	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#ifdef __APPLE__
-	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-#endif
-
-	for (const auto& attempt : attempts)
-	{
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, attempt.major);
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, attempt.minor);
-
-		window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
-		if (window)
-		{
-			glMajor = attempt.major;
-			glMinor = attempt.minor;
-			break;
-		}
-#ifdef COMET_DEBUG
-		std::cerr << "OpenGL " << attempt.major << '.' << attempt.minor
-			<< " context unavailable, trying lower version" << std::endl;
-#endif
-	}
-
-	if (!window)
-	{
-		std::cerr << "Failed to create GLFW window (no supported OpenGL context, need 3.3+)" << std::endl;
-		glfwTerminate();
-		return false;
-	}
-
-	glslVersion = "#version " + std::to_string(glMajor * 100 + glMinor * 10);
-
-	glfwSetWindowUserPointer(window, midiApp.get());
-	glfwSetFramebufferSizeCallback(window, [](GLFWwindow* window, int w, int h)
-		{
-			glViewport(0, 0, w, h);
-			MIDIApp* app = (MIDIApp*)glfwGetWindowUserPointer(window);
-			if (app)
-			{
-				app->OnResize(w, h);
-			}
-		});
-
-	glfwMakeContextCurrent(window);
-	if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
-	{
-		std::cerr << "Failed to load OpenGL functions" << std::endl;
-		glfwDestroyWindow(window);
-		window = nullptr;
-		glfwTerminate();
-		return false;
-	}
-
-	return true;
-}
-
-void MainWindow::InitializeApp()
-{
-	midiApp = std::make_unique<MIDIApp>(this);
+		}));
+	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.discord"), []() {
+		Utils::OpenURL("https://discord.gg/3QGMZuNpTf");
+		}));
+			helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this]() {
+		if (this->updateDialog) this->updateDialog->Open();
+		}));
 }
 
 void MainWindow::InitializeAppResources()
 {
 #ifdef COMET_DEBUG
-	std::cout << "Loading app resources" << std::endl;
+	// REFACTOR: Debug-level logging replaces the raw stdout behind COMET_DEBUG; verbosity is now
+	// controlled at runtime by Logger::Threshold() instead of a compile flag.
+	logger.Debug("Loading app resources");
 #endif
 	LoadWindowIcon();
 	InitPrimitiveShaders();
 	midiApp->LoadResources();
+
+	// The theme is loaded with the app resources, so apply its title-bar style to the
+	// main window and every dialog that has already been created.
+	if (ThemesList* themes = midiApp->GetThemeList())
+	{
+		if (AppTheme* theme = themes->GetCurrentTheme())
+			windowSystem.SetDarkTitleBars(theme->darkTitleBar);
+	}
 #ifdef COMET_DEBUG
-	std::cout << "App resources loaded" << std::endl;
+	logger.Debug("App resources loaded");
 #endif
 }
 
 void MainWindow::LoadWindowIcon()
 {
-	GLFWimage image;
-	image.pixels = stbi_load_from_memory(
+	int w = 0, h = 0;
+	unsigned char* pixels = stbi_load_from_memory(
 		icon32_png_data,
 		static_cast<int>(icon32_png_size),
-		&image.width,
-		&image.height,
-		nullptr,
-		4
-	);
+		&w, &h, nullptr, 4);
 
-	if (image.pixels)
+	if (pixels)
 	{
-		glfwSetWindowIcon(window, 1, &image);
-		stbi_image_free(image.pixels);
+		windowSystem.SetDefaultIcon(w, h, pixels); // applies to the main window and every dialog window
+		stbi_image_free(pixels);
+	}
+	else
+	{
+		// REFACTOR: a corrupt/empty embedded PNG used to be ignored silently. Non-fatal: Warn only.
+		logger.Warn("Failed to decode the embedded window icon ({} bytes) - continuing without an icon",
+			icon32_png_size);
 	}
 }
 
 void MainWindow::PostInit()
 {
-	glfwSwapInterval(midiApp->GetConfig()->render.GetVSync() ? 1 : 0);
+	mainWindow->SetVSync(midiApp->GetConfig()->render.GetVSync());
 	SetTitleInfo();
 	isGLReady = true;
 }
 
 void MainWindow::SetTitleInfo(std::string midiName)
 {
-	titleInfo = midiName.empty()
-		? (midiApp ? midiApp->GetLocalization()->Get("title.nomidi", "No MIDI Loaded") : "No MIDI Loaded")
-		: midiName;
-	glfwSetWindowTitle(window, (title + " | " + titleInfo).c_str());
+	Localization* localization = midiApp->GetLocalization();
+	titleInfo = midiName.empty() ? TRANSLATE("title.nomidi") : midiName;
+	mainWindow->SetTitle(title + " | " + titleInfo);
 }
 
 void MainWindow::Run()
 {
-	while (!glfwWindowShouldClose(window))
+	// launch options
+	if (!options.renderInputs.empty())
+	{
+		PrepareBatchRender();
+	}
+	else if (!options.midi.empty())
+	{
+		LoadMIDIFile(options.midi);
+	}
+
+	while (!mainWindow->ShouldClose())
 	{
 		double frameStartTime = glfwGetTime();
 
-		glfwPollEvents();
-		ImGui_ImplOpenGL3_NewFrame();
-		ImGui_ImplGlfw_NewFrame();
+		windowSystem.PollEvents();
 
+		// a continued load starts once the previous one stopped, an archive is listed,
+		// a file changed on disk, and a batch render moves to its next file
+		PollEntryScan();
+		CheckForFileChanges();
+		UpdateBatchRender();
+		if (!isBatchRunning)
+		{
+			// A load that failed is reported after the loader stopped, instead of letting its
+			// exception escape the loading thread and close the whole app.
+			const std::string loadError = midiApp->TakeLoadError();
+			if (!loadError.empty() && messageDialog)
+				messageDialog->Open("dialog.load_error.title", loadError);
+		}
 		if (midiApp->WasLocalizationDirty())
 		{
 			BuildMenuBar();
-			SetTitleInfo(midiApp->GetLoadedMIDITitle());
+			SetTitleInfo(midiApp->GetLastLoadedMIDIName());
 		}
+
+		midiApp->ApplyPendingRenderer();
 
 		if (!midiApp->IsRendering())
 		{
-			ImGui::NewFrame();
+			mainWindow->BeginFrame();
 			DetectInput();
 
 			midiApp->RunFrame();
-
-			// A load that failed has a reason to show; without this the loading dialog just vanished
-			// and the only trace was a line in the console.
-			{
-				std::string loadError;
-				if (midiApp->ConsumeLoadError(loadError))
-				{
-					auto* messageDialog = dialogManager.GetDialog<MessageDialog>();
-					if (messageDialog)
-						messageDialog->Open("Could not load MIDI", loadError);
-				}
-			}
-
 			RenderUI();
-			dialogManager.DrawDialogs();
 
-			ImGui::Render();
-			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+			mainWindow->EndFrame();
+			mainWindow->Present();
+
+			// dialogs are their own windows now: they render after the main one,
+			// and leave the main window's GL/ImGui context current when done
+			windowSystem.UpdateChildren();
 
 			MIDIPlayerConfig* config = midiApp->GetConfig();
 			if (config->render.GetFPSLimit() >= 15)
@@ -390,34 +593,27 @@ void MainWindow::Run()
 		}
 		else
 		{
-			ImGuiIO& io = ImGui::GetIO();
+			// render-to-video: the main window runs at the video's resolution...
 			const auto& settings = midiApp->GetCurrentRenderSettings();
-			io.DisplaySize = ImVec2((float)settings.width, (float)settings.height);
+			mainWindow->BeginFrame(ImVec2((float)settings.width, (float)settings.height));
 
-			ImGui::NewFrame();
 			midiApp->RunFrame();
 			if (!midiApp->IsRendering())
 			{
 				ImGui::EndFrame();
+				windowSystem.UpdateChildren();
 				continue;
 			}
 
-			ImGui::Render();
+			mainWindow->EndFrame(false); // ImGui::Render() only
 			// bake note counter into frame, etc.
 			midiApp->CaptureFrame();
+			mainWindow->Present();
 
-			// now its safe to draw dialogs
-			ImGui_ImplOpenGL3_NewFrame();
-			ImGui_ImplGlfw_NewFrame();
-			ImGui::NewFrame();
-
-			dialogManager.DrawDialogs(); 
-
-			ImGui::Render();
-			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+			// ...and the old "second NewFrame/Render pass just for dialogs, after the capture"
+			// is gone: the progress dialog is a separate window, so it can never end up in a captured frame
+			windowSystem.UpdateChildren();
 		}
-
-		glfwSwapBuffers(window);
 	}
 }
 
@@ -425,12 +621,11 @@ bool MainWindow::CanShowNavigationBar()
 {
 	MIDIPlayerConfig* config = midiApp->GetConfig();
 
-	if (!fullscreen && !config->navigation.alwaysHideBar) return true;
+	if (!IsFullscreen() && !config->navigation.alwaysHideBar) return true;
 
 	double mouseY;
-	glfwGetCursorPos(window, nullptr, &mouseY);
+	glfwGetCursorPos(mainWindow->Handle(), nullptr, &mouseY);
 
-	// me
 	bool isMenuOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
 	auto* navBar = midiApp->GetNavigationBar();
 	if (mouseY < navBar->GetPosition().y + navBar->GetResolution().y + 5.0 || isMenuOpen) return true;
@@ -440,8 +635,8 @@ bool MainWindow::CanShowNavigationBar()
 
 void MainWindow::DetectInput()
 {
-	// ignore key presses if any dialog is opened
-	if (dialogManager.IsAnyDialogOpened()) return;
+	// ignore key presses while a modal dialog window is open
+	if (windowSystem.IsBlocked(mainWindow)) return;
 
 	ImGuiIO& io = ImGui::GetIO();
 	for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key++)
@@ -478,46 +673,12 @@ void MainWindow::DetectInput()
 
 void MainWindow::ToggleFullscreen()
 {
-	if (!fullscreen)
-	{
-		glfwGetWindowPos(window, &lastWindowRect.x, &lastWindowRect.y);
-		glfwGetWindowSize(window, &lastWindowRect.width, &lastWindowRect.height);
-
-		GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-		const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-
-		glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
-		glfwSetWindowPos(window, 0, 0);
-		glfwSetWindowSize(window, mode->width, mode->height);
-	}
-	else
-	{
-		glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_TRUE);
-		glfwSetWindowPos(window, lastWindowRect.x, lastWindowRect.y);
-		glfwSetWindowSize(window, lastWindowRect.width, lastWindowRect.height);
-	}
-
-	fullscreen = !fullscreen;
+	mainWindow->ToggleFullscreen();
 }
 
 void MainWindow::RenderUI()
 {
 	if (CanShowNavigationBar()) menuBuilder.Draw();
-
-	// A renderer switch can convert a packed track store to per-key arrays on a worker. Keep the
-	// old renderer usable and show why note density may look different for a few moments.
-	if (midiApp && midiApp->IsProcessingVisuals() && !midiApp->IsFileVisualProcessing())
-	{
-		ImGui::SetNextWindowPos(ImVec2(18.0f, 18.0f), ImGuiCond_Always);
-		ImGui::SetNextWindowBgAlpha(0.88f);
-		ImGui::Begin("##per_key_preparation", nullptr,
-			ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-		ImGui::Text("Processing Visuals...");
-		ImGui::ProgressBar(midiApp->GetVisualProcessingProgress(), ImVec2(260.0f, 0.0f));
-		ImGui::TextDisabled("The current renderer stays active until this finishes.");
-		ImGui::End();
-	}
 }
 
 void MainWindow::InitializeTheme()

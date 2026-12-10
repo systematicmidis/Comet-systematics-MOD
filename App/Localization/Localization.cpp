@@ -1,147 +1,134 @@
 #include "Localization.h"
-
-#include <algorithm>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-
 #include <nlohmann/json.hpp>
+#include <iostream>
+#include <fstream>
+#include <filesystem>
+#include "Utils.h"
+
+#include "Debug/Logger.h"
 
 namespace
 {
 	using json = nlohmann::json;
 	namespace fs = std::filesystem;
 
-	constexpr const char* LOCALE_FOLDER = "./assets/locales";
-	constexpr const char* DEFAULT_LANGUAGE = "en-US";
+    static inline Logger::LogCaller logger = Logger::GetCaller("Localization");
 }
 
 void Localization::PreloadLanguages()
 {
-	loadedLanguages.clear();
-
-	std::error_code ec;
-	if (!fs::exists(LOCALE_FOLDER, ec))
+	for (const auto& file : fs::directory_iterator("./assets/locales"))
 	{
-		std::cout << "[Localization] Locale folder not found: " << LOCALE_FOLDER << std::endl;
-		return;
-	}
+		const auto& path = file.path();
+		if (!Utils::FileExists(path.string())) continue;
+		if (path.extension() != ".json") continue;
 
-	for (const auto& entry : fs::directory_iterator(LOCALE_FOLDER, ec))
-	{
-		if (ec) break;
-		if (!entry.is_regular_file()) continue;
-		if (entry.path().extension() != ".json") continue;
-
-		std::ifstream file(entry.path(), std::ios::in);
+		std::ifstream file(path, std::ios::in);
 		if (!file.is_open()) continue;
 
-		try
-		{
-			json data;
-			file >> data;
+        try
+        {
+            json data;
+            file >> data;
 
-			LanguageKey key;
-			key.id = entry.path().stem().string();
-			key.label = data.value("ID", key.id);
-			if (key.label.empty()) key.label = key.id;
+            if (!data.is_object())
+            {
+                logger.Error("Invalid language file structure: {}", path.filename().string());
+                continue;
+            }
 
-			// Do not show the same language twice if a file is copied under a new name.
-			const bool duplicate = std::any_of(loadedLanguages.begin(), loadedLanguages.end(),
-				[&key](const LanguageKey& existing) { return existing.id == key.id; });
-			if (!duplicate)
-				loadedLanguages.push_back(std::move(key));
-		}
+            for (auto& [key, value] : data.items())
+            {
+                if (!value.is_string() || key != "ID") continue;
+
+                std::string langName = value.get<std::string>();
+
+                logger.Info("Loaded language \"{}\"", langName.c_str());
+
+                loadedLanguages.emplace_back(
+                    LanguageKey{
+                        .id = path.stem().string(),
+                        .label = std::move(langName)
+                    });
+                break;
+            }
+        }
 		catch (const json::exception& e)
-		{
-			std::cout << "[Localization] Failed to inspect " << entry.path().filename().string()
-				<< ": " << e.what() << std::endl;
-		}
-	}
+        {
+            logger.Error("Failed to load language \"{}\": \n\t{}", path.filename().string(), e.what());
+        }
 
-	std::sort(loadedLanguages.begin(), loadedLanguages.end(),
-		[](const LanguageKey& a, const LanguageKey& b) { return a.label < b.label; });
-
-	// Load the English fallback once, so a partially translated file still has usable text.
-	defaultStrings.clear();
-	LoadFile(DEFAULT_LANGUAGE, defaultStrings);
-}
-
-bool Localization::LoadFile(const std::string& id,
-	std::unordered_map<std::string, std::string>& out) const
-{
-	const fs::path path = fs::path(LOCALE_FOLDER) / (id + ".json");
-	std::ifstream file(path, std::ios::in);
-	if (!file.is_open()) return false;
-
-	try
-	{
-		json data;
-		file >> data;
-
-		out.clear();
-		for (const auto& [key, value] : data.items())
-		{
-			if (key == "ID" || !value.is_string()) continue;
-			out.emplace(key, value.get<std::string>());
-		}
-		return true;
-	}
-	catch (const json::exception& e)
-	{
-		std::cout << "[Localization] Failed to load " << path.filename().string()
-			<< ": " << e.what() << std::endl;
-		return false;
+		file.close();
 	}
 }
 
 bool Localization::LoadLanguage(const std::string& language)
 {
-	if (loadedLanguages.empty())
-		PreloadLanguages();
+    if (!LanguageExists(language))
+    {
+        logger.Warn("Language \"{}\" does not exist", language.c_str());
+        return false;
+    }
 
-	auto it = std::find_if(loadedLanguages.begin(), loadedLanguages.end(),
-		[&language](const LanguageKey& entry) { return entry.id == language; });
-	if (it == loadedLanguages.end())
-	{
-		it = std::find_if(loadedLanguages.begin(), loadedLanguages.end(),
-			[](const LanguageKey& entry) { return entry.id == DEFAULT_LANGUAGE; });
-		if (it == loadedLanguages.end())
-		{
-			strings.clear();
-			return false;
-		}
-	}
+    // get that language's key
+    auto it = std::find_if(
+        loadedLanguages.begin(), loadedLanguages.end(),
+        [&](const auto& lang) { return lang.id == language; });
+    if (it == loadedLanguages.end()) return false;
 
-	std::unordered_map<std::string, std::string> loaded;
-	if (!LoadFile(it->id, loaded))
-		return false;
+    std::ifstream file(
+        std::format("./assets/locales/{}.json", it->id));
 
-	strings = std::move(loaded);
-	currentLanguage = static_cast<std::size_t>(std::distance(loadedLanguages.begin(), it));
-	return true;
+    if (!file.is_open())
+    {
+        logger.Error("Failed to open language file.");
+        return false;
+    }
+
+    try
+    {
+        json data;
+        file >> data;
+
+        if (!data.is_object())
+        {
+            logger.Error("Invalid language file structure: {}", it->id);
+            return false;
+        }
+
+        std::unordered_map<std::string, std::string> loaded;
+
+        for (auto& [key, value] : data.items())
+        {
+            if (!value.is_string()) continue;
+
+            std::string val = value.get<std::string>();
+            if (key == "ID") continue;
+            loaded.emplace(key, std::move(val));
+        }
+
+        strings = std::move(loaded);
+        currLanguage = &*it;
+
+        return true;
+    }
+    catch (const json::exception& e)
+    {
+        logger.Error("Failed to load language file: \n\t{}", e.what());
+        return false;
+    }
 }
 
-std::string Localization::Get(const std::string& key, const std::string& fallback) const
+std::string Localization::Get(const std::string& key) const
 {
 	auto it = strings.find(key);
 	if (it != strings.end()) return it->second;
-
-	it = defaultStrings.find(key);
-	if (it != defaultStrings.end()) return it->second;
-
-	return fallback.empty() ? "[" + key + "]" : fallback;
-}
-
-const Localization::LanguageKey* Localization::GetCurrentLanguage() const
-{
-	if (loadedLanguages.empty()) return nullptr;
-	if (currentLanguage >= loadedLanguages.size()) return &loadedLanguages.front();
-	return &loadedLanguages[currentLanguage];
+	return "[" + key + "]";
 }
 
 bool Localization::LanguageExists(const std::string& id) const
 {
 	return std::any_of(loadedLanguages.begin(), loadedLanguages.end(),
-		[&id](const LanguageKey& entry) { return entry.id == id; });
+		[&id](const auto& l) { return l.id == id; });
 }
+

@@ -1,3 +1,4 @@
+#pragma once
 #include "MenuItem.h"
 
 class MenuBuilder
@@ -5,11 +6,6 @@ class MenuBuilder
 public:
 	MenuBuilder() = default;
 	~MenuBuilder()
-	{
-		Clear();
-	}
-
-	void Clear()
 	{
 		for (SubMenu& menu : menus)
 		{
@@ -20,10 +16,9 @@ public:
 		}
 		menus.clear();
 	}
-
 	SubMenu& CreateMenu(std::string label)
 	{
-		menus.emplace_back(std::move(label));
+		menus.emplace_back(label);
 		return menus.back();
 	}
 	void Draw()
@@ -37,9 +32,6 @@ public:
 			ImGui::EndMainMenuBar();
 		}
 	}
-
-	MenuBuilder(const MenuBuilder&) = delete;
-	MenuBuilder& operator=(const MenuBuilder&) = delete;
 private:
 	std::vector<SubMenu> menus = { };
 };

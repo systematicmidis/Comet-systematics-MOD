@@ -3,7 +3,6 @@
 #include "AbstractOverlayRenderer.h"
 #include "NoteCounterInfo.h"
 #include "NoteCounterStyles.h"
-#include "TrackNoteCounter.h"
 #include "Config/MIDIPlayerConfig.h"
 #include <memory>
 #include <array>
@@ -27,12 +26,6 @@ public:
 	glm::vec2 GetOverlaySize() const override;
 	float GetCounterHeight() const;
 private:
-	// Keeps the counter on screen when a multiplied note count gets wide enough to spill out of the
-	// render target: the content width is clamped to the viewport and the value wraps when it still
-	// can't fit. The window itself is anchored to the chosen Alignment edge so it grows inward.
-	float ClampCounterWidth(float desiredWidth, float windowPaddingX) const;
-	void ApplyCounterAlignment(float heightOffset);
-
 	std::shared_ptr<NoteCounterInfo> noteCounterInfo;
 
 	// How much of each metric came from tracks the multiplier leaves alone. Read from MIDIApp, which

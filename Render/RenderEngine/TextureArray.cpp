@@ -1,7 +1,14 @@
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#include <glad/glad.h>
 #include "TextureArray.h"
 #include <iostream>
 #include <vector>
 #include <algorithm>
+
+// REFACTOR (compile-memory): stb_image.h is no longer part of the precompiled
+// header, so the only translation units that decode images include it directly.
+#include "stb_image.h"
 
 TextureArray::TextureArray(int width, int height, int layerCount, GLenum internalFormat)
 	: width(width), height(height), layerCount(layerCount), internalFormat(internalFormat), layerAspectRatios(layerCount, 1.0f)
@@ -20,6 +27,14 @@ TextureArray::TextureArray(int width, int height, int layerCount, GLenum interna
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+}
+
+void TextureArray::SetLinearFiltering()
+{
+	glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 }
 
@@ -142,6 +157,19 @@ void TextureArray::Bind(GLuint slot)
 }
 
 void TextureArray::Unbind() const
+{
+	glActiveTexture(GL_TEXTURE0 + slot);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+}
+
+TextureArrayBind::TextureArrayBind(TextureArray& array, GLuint slot)
+	: array(array), slot(slot)
+{
+	glActiveTexture(GL_TEXTURE0 + slot);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, array.texture);
+}
+
+TextureArrayBind::~TextureArrayBind()
 {
 	glActiveTexture(GL_TEXTURE0 + slot);
 	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);

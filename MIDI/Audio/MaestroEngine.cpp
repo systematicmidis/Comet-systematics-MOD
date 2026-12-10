@@ -22,6 +22,8 @@
 
 #include "MIDI/Audio/MaestroEngine.h"
 
+#include "Debug/Logger.h"
+
 #if defined(_WIN32)
 #include <mmsystem.h>
 #include <avrt.h>
@@ -32,6 +34,9 @@
 namespace
 {
     using Clock = std::chrono::steady_clock;
+
+    // REFACTOR: one caller per translation unit; Debug/Logger.h stays out of pch.h by design.
+    static inline Logger::LogCaller logger = Logger::GetCaller("MaestroEngine");
 
     constexpr int64_t NS_LIMIT = std::numeric_limits<int64_t>::max() / 4;
     constexpr int64_t NS_NONE = std::numeric_limits<int64_t>::max();   // "no more events"
@@ -44,6 +49,8 @@ namespace
     constexpr int64_t LOOKAHEAD_NS = 250'000'000;  // how far ahead of "now" events are queued in Maestro
     constexpr int64_t REFILLS_PER_LOOKAHEAD = 16;   // player tops up this many times per lookahead
     constexpr int64_t GAP_NS = 1'000;              // 1 us: min note length / gap before the same key retriggers
+
+    static inline std::atomic_bool lastPlaying = false;
 
     int64_t SecondsToNs(double seconds)
     {
@@ -68,8 +75,11 @@ namespace
 
     void MAESTRO_CALL OnMaestroLog(void*, uint32_t level, const char* message)
     {
-        static const char* const names[] = { "error", "warn" };
-        std::cout << std::format("[maestro {}] {}", level < 2 ? names[level] : "?", message) << std::endl;
+        const char* text = message != nullptr ? message : "<no message>";
+        if (level == 0)
+            logger.Error("{}", text);
+        else
+            logger.Warn("{}", text);
     }
 }
 
@@ -80,14 +90,17 @@ void MaestroEngine::Initialize()
     Library lib = open_library();
     if (!lib)
     {
-        std::cout << "Maestro (" LIBRARY_NAME ") is not installed." << std::endl;
+        logger.Info("Maestro (" LIBRARY_NAME ") is not installed - falling back to the default engine");
         return;
     }
 
     MaestroGetInterfaceFn get_interface;
     *(void**)&get_interface = find_symbol(lib, "maestro_get_interface");
     if (!get_interface)
+    {
+        logger.Error("Maestro library is loaded but missing the required symbol \"maestro_get_interface\"");
         return;
+    }
 
     core = (MaestroCoreV1*)get_interface(MAESTRO_CORE_V1);
     rt = (MaestroRealtimeV1*)get_interface(MAESTRO_REALTIME_V1);
@@ -96,7 +109,8 @@ void MaestroEngine::Initialize()
     {
         core = nullptr;
         rt = nullptr;
-        std::cout << "Maestro is unavailable." << std::endl;
+        logger.Error("Maestro is unavailable: get_interface() returned a null core ({}) or realtime ({}) interface",
+            core != nullptr, rt != nullptr);
         return;
     }
 
@@ -109,10 +123,12 @@ void MaestroEngine::Initialize()
     if (r != MAESTRO_OK)
     {
         inst = nullptr;
+        // REFACTOR: include the numeric result and Maestro's own last_error text.
+        const char* reason = core->last_error();
         if (r == MAESTRO_ERR_DISABLED)
-            std::cout << "Maestro is turned off for this application: " << core->last_error() << std::endl;
+            logger.Error("Maestro is disabled for this application (code {}): {}", static_cast<int>(r), reason != nullptr ? reason : "<no detail>");
         else
-            std::cout << "Open: " << core->last_error() << std::endl;
+            logger.Error("Maestro rt->open failed (code {}): {}", static_cast<int>(r), reason != nullptr ? reason : "<no detail>");
         return;
     }
 
@@ -120,7 +136,10 @@ void MaestroEngine::Initialize()
     info.struct_size = sizeof(info);
     if (rt->get_info(inst, &info) != MAESTRO_OK || info.max_schedule_us == 0)
     {
-        std::cout << "Get info error: " << core->last_error() << std::endl;
+        // REFACTOR: distinguish a failed call from a zero schedule window, both were silent before.
+        const char* reason = core->last_error();
+        logger.Error("Maestro rt->get_info failed (max_schedule_us={}): {}",
+            info.max_schedule_us, reason != nullptr ? reason : "<no detail>");
         rt->close(inst);
         inst = nullptr;
         return;
@@ -128,7 +147,7 @@ void MaestroEngine::Initialize()
 
     maxScheduleTimeUs = info.max_schedule_us;
     hasMaestro = true;
-    std::cout << "Maestro ready! max_schedule_us=" << maxScheduleTimeUs << std::endl;
+    logger.Info("Maestro ready (max_schedule_us={})", maxScheduleTimeUs);
 }
 
 void MaestroEngine::Destroy()
@@ -149,14 +168,27 @@ void MaestroEngine::Destroy()
     hasMaestro = false;
 }
 
-void MaestroEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer)
+void MaestroEngine::Mute()
+{
+    lastPlaying.store(threadWorking.load(std::memory_order_acquire), std::memory_order_relaxed);
+    muted.store(true, std::memory_order_release);
+
+    if (lastPlaying.load())
+    {
+        Stop();
+    }
+}
+
+void MaestroEngine::Unmute()
+{
+    if (lastPlaying.load())
+        Start(seq, timer);
+}
+
+void MaestroEngine::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 {
     if (!seq || !timer || !hasMaestro || maxScheduleTimeUs == 0)
         return;
-
-    // The Maestro scheduler needs the legacy per-key store. Build it only when this backend
-    // is actually selected; the normal packed load never pays for it.
-    seq->EnsureMergedNotes();
 
     Stop();
 
@@ -176,10 +208,12 @@ void MaestroEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MID
     stopFlag.store(false);
     threadWorking.store(true);
 
+    logger.Info("Starting the Maestro generator and player threads");
+
     generatorThread = std::thread(
-        [this, seq = std::move(seq)]() mutable
+        [this, seq]() mutable
         {
-            GeneratorLoop(std::move(seq));
+            GeneratorLoop(seq);
         });
 
     playerThread = std::thread(
@@ -189,6 +223,10 @@ void MaestroEngine::Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MID
             timeBeginPeriod(1);
             DWORD taskIndex = 0;
             HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+            // REFACTOR: this handle used to be ignored. Without MMCSS the player thread competes with
+            // normal work and playback can stutter under load.
+            if (mmcss == nullptr)
+                logger.Warn("Could not register the Maestro player thread with MMCSS (Pro Audio) - latency may increase");
 #endif
             PlayerLoop(std::move(timer));
 #if defined(_WIN32)
@@ -220,7 +258,7 @@ void MaestroEngine::Stop()
 // Generator: turns the sequence into a time-ordered event stream, as far ahead as the ring
 // allows, starting from wherever the player says playback begins.
 // ---------------------------------------------------------------------------------------
-void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
+void MaestroEngine::GeneratorLoop(MIDISequence* seq)
 {
     auto* tempoMap = seq->GetTempoMap();
     if (!tempoMap)
@@ -231,7 +269,18 @@ void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
 
     auto tickNs = [&](uint64_t tick) -> int64_t
     {
-        return SecondsToNs(tempoMap->TicksToSecsFromMap(resolution, tick));
+        if (seq->timeBased)
+        {
+            const long double ns =
+                static_cast<long double>(tick) * 1'000'000'000.0L
+                / static_cast<long double>(TIME_BASED_MULTIPLIER);
+
+            if (ns >= NS_LIMIT) return NS_LIMIT;
+            return static_cast<int64_t>(std::llroundl(ns));
+        }
+
+        return SecondsToNs(
+            tempoMap->TicksToSecsFromMap(resolution, tick));
     };
 
     struct PendingNoteOff
@@ -270,7 +319,6 @@ void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
     std::priority_queue<PendingNoteOff, std::vector<PendingNoteOff>, PendingNoteOffLater> pendingOffs;
     std::priority_queue<NoteHead, std::vector<NoteHead>, NoteHeadLater> noteHeads;
     uint64_t order = 0;
-    std::array<std::array<uint64_t, 16>, MIDI_KEYS> activeNote{};
 
     size_t chCursor = 0;
     int64_t chNextNs = NS_NONE;
@@ -323,7 +371,6 @@ void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
 
         pendingOffs = decltype(pendingOffs)();
         noteHeads = decltype(noteHeads)();
-        for (auto& a : activeNote) a.fill(0);
 
         {
             size_t lo = 0, hi = chEvs.size();
@@ -429,18 +476,9 @@ void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
 
         case Off:
         {
-            const PendingNoteOff off = pendingOffs.top();
+            const uint32_t msg = pendingOffs.top().message;
             pendingOffs.pop();
-
-            const uint32_t k = (off.message >> 8) & 0x7F;
-            const uint32_t c = off.message & 0x0F;
-
-            // superseded by a retrigger on the same key+channel: its off was already sent
-            if (activeNote[k][c] != off.order + 1)
-                break;
-
-            activeNote[k][c] = 0;
-            push(best, off.message);
+            push(best, msg);
             break;
         }
 
@@ -472,20 +510,15 @@ void MaestroEngine::GeneratorLoop(std::shared_ptr<MIDISequence> seq)
 
             ++cursor;
             if (cursor < notes.Size())
-                noteHeads.push({ tickNs(notes.tick[cursor]), key });
+            {
+                const int64_t nextOnNs = tickNs(notes.tick[cursor]);
+                noteHeads.push({ nextOnNs, key });
 
+                offNs = std::min(offNs, nextOnNs);
+            }
             offNs = std::max(offNs, onNs);   // a note is at least 1 us long
 
-            const uint8_t k = noteKey & 0x7F;
-
-            // same key + same channel still sounding: cut it now (the only case where a cut is right)
-            if (activeNote[k][channel] != 0)
-                push(onNs, MakeMidiMessage(0x80, channel, noteKey, 0));
-
-            const uint64_t id = order++;
-            activeNote[k][channel] = id + 1;
-
-            pendingOffs.push({ offNs, id, MakeMidiMessage(0x80, channel, noteKey, 0) });
+            pendingOffs.push({ offNs, order++, MakeMidiMessage(0x80, channel, noteKey, 0) });
             push(onNs, MakeMidiMessage(0x90, channel, noteKey, velocity));
             break;
         }
@@ -513,7 +546,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
         int64_t timelineNs = 0;
         MaestroTime ticks = 0;
         Clock::time_point wall;
-        double speed = 1.0;
+        double speed;
     } anchor;
 
     bool synced = false;
@@ -525,7 +558,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
         const int64_t delta = ns - anchor.timelineNs;
         if (delta <= 0)
             return anchor.ticks;
-        const double wallDelta = static_cast<double>(delta) / std::max(anchor.speed, 0.01);
+        const double wallDelta = static_cast<double>(delta) / anchor.speed;
         return anchor.ticks + rt->ns_to_ticks(static_cast<uint64_t>(wallDelta));
     };
 
@@ -603,7 +636,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
 
             if (timerSpeed != anchor.speed)
             {
-                // Let the slider settle, then re-anchor like a seek.
+                // speed changed: wait until it settles, then re-anchor like a seek
                 if (wallNow - pendingSince > std::chrono::milliseconds(100))
                     synced = false;
             }
@@ -615,7 +648,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
                     static_cast<int64_t>(wallNsSinceAnchor * anchor.speed);
 
                 if (std::llabs(nowNs - predicted) > JUMP_NS)
-                    synced = false;   // timer was moved
+                    synced = false;
             }
         }
 
@@ -658,6 +691,8 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
                 behind = limit < endNs;
             }
 
+            size_t sinceFlush = 0;
+
             while (t != h)
             {
                 const SchedEvent& ev = ring[t & RING_MASK];
@@ -674,6 +709,15 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
                 rt->send_short(inst, 0, ev.message, toTicks(ev.ns));
 
                 ++t;
+
+                // Wake the generator threads after every 1024 events and publish the tail;
+                // without this, the threads block on heavy sections.
+                if (++sinceFlush >= 1024)
+                {
+                    tail.store(t, std::memory_order_release);
+                    spaceCV.notify_one();
+                    sinceFlush = 0;
+                }
             }
 
             tail.store(t, std::memory_order_release);
@@ -692,7 +736,7 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - wallNow).count();
         const int64_t timelineNow = nowNs + static_cast<int64_t>(wallSinceNow * anchor.speed);
         const int64_t remainingWall =
-            static_cast<int64_t>((nextPlayNs - timelineNow) / std::max(anchor.speed, 0.01));
+            static_cast<int64_t>((nextPlayNs - timelineNow) / anchor.speed);
 
         if (remainingWall > 0)
             idleWait(std::min(remainingWall, POLL_NS));

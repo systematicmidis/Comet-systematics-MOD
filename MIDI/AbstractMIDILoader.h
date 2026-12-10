@@ -74,23 +74,30 @@ public:
 	{
 		this->loadOnlyNotes = loadOnlyNotes;
 	}
-	// Layered DeDupe options; only the multi-threaded loader acts on them.
-	void SetLayeredDedupe(bool deduplicateRepeatedTracks, bool assumeLayerRepeats, bool riskyFastDedupe = false)
-	{
-		this->deduplicateRepeatedTracks = deduplicateRepeatedTracks;
-		this->assumeLayerRepeats = assumeLayerRepeats;
-		this->riskyFastDedupe = riskyFastDedupe;
-	}
-	virtual std::shared_ptr<MIDISequence> Load(bool timeBasedLoading = false) = 0;
+	virtual std::unique_ptr<MIDISequence> Load(bool timeBasedLoading = false) = 0;
 	virtual void Stop() { Progress::Stop(); }
+
+	// What the load measured, for File > Load report. Filled by the loader that produced the
+	// sequence, so the numbers describe this file even when repeats made the song larger than
+	// the note store.
+	struct LoadDetails
+	{
+		uint64_t uniqueNotes = 0;      // notes in the distinct tracks
+		uint64_t totalNotes = 0;       // notes after counting repeats
+		uint64_t storedNotes = 0;      // notes actually materialised
+		uint32_t repeatedTracks = 0;   // repeat instances that were counted, not stored
+		uint64_t entryBytes = 0;       // uncompressed MIDI size, when the archive header knew it
+		uint64_t mergeBytes = 0;       // peak size of the merge buffers
+		long long decodeMs = 0;        // time spent decompressing, 0 for an uncompressed file
+		long long mergeMs = 0;         // time spent merging notes
+		long long indexMs = 0;         // time spent indexing the note blocks
+	};
+
+	const LoadDetails& GetDetails() const { return details; }
 
 protected:
 	bool loadOnlyNotes = false;
-	bool deduplicateRepeatedTracks = true;
-	// Tracks are only treated as repeats when their bytes match: two layers of a black MIDI
-	// usually have the same length but different notes or names, and merging those loses names.
-	bool assumeLayerRepeats = false;
-	bool riskyFastDedupe = false;
+	LoadDetails details;
 
 	struct MIDIStreamInfo
 	{
@@ -102,17 +109,15 @@ protected:
 	struct ParsedTrack
 	{
 		NoteSequence notes;
-		// Notes that were exact repeats of a still-open note at the same tick. They are redundant
-		// (a second note-on for a note that is already on), so they are counted but not stored.
-		uint64_t repeatedNotes = 0;
 		std::vector<MIDIMessageEvent> messages;
 		std::vector<TempoEvent> tempos;
 		std::vector<TimeSignatureEvent> timeSignatures;
-		std::vector<KeySignatureEvent> keySignatures;
 		std::string name;
 		long length = 0;
-		uint32_t maxGate = 0;
 		bool multiChannel = false;
+		// How many byte-identical copies of this track the file holds. A repeat shares the parsed
+		// notes of its origin instead of being copied once per track.
+		uint32_t multiplicity = 1;
 	};
 
 	// Track name meta events are free-form bytes; keep them short and printable so they can be

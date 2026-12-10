@@ -1,10 +1,8 @@
 #pragma once
 #include <yaml-cpp/yaml.h>
 #include <imgui.h>
-#include <cstddef>
 #include <string>
 #include <memory>
-#include <vector>
 
 class AppTheme;
 
@@ -31,8 +29,8 @@ struct ThemeColors
 
     ImVec4 inputBg =       ImVec4(1.00f, 1.00f, 1.00f, 1.00f); // Text input/checkbox backgrounds
 
-    ImVec4 accent =        ImVec4(0.20f, 0.45f, 0.90f, 1.00f); // Checkmarks, slider grabs, plot lines
-    ImVec4 accentActive =  ImVec4(0.15f, 0.40f, 0.85f, 1.00f); // Active grabbers
+    ImVec4 accent =        ImVec4(0.20f, 0.45f, 0.90f, 1.00f); // Checkmarks, slider grabs, plot lines (Comet blue, light)
+    ImVec4 accentActive =  ImVec4(0.15f, 0.40f, 0.85f, 1.00f); // Active grabbers (Deeper blue, light)
 
     ImVec4 border =        ImVec4(0.80f, 0.80f, 0.80f, 1.00f);
     ImVec4 separator =     ImVec4(0.75f, 0.75f, 0.75f, 1.00f);
@@ -46,16 +44,6 @@ struct ThemeInfo
     int version = 0;
 };
 
-// Palettes the custom-theme editor starts from. Synthesia REMASTERED follows the app's light or
-// dark appearance the same way the Synthesia opening banner does: Crystal Blue on a light Comet
-// theme, Synthesia Classic on a dark one.
-namespace ThemePresets
-{
-    bool IsDark(const ThemeColors& colors);
-    ThemeColors CometDefault(bool dark);
-    ThemeColors SynthesiaRemastered(bool dark);
-}
-
 class AppTheme
 {
 public:
@@ -66,6 +54,10 @@ public:
 
     ThemeColors colors;
     ThemeInfo info;
+
+    // Whether the native window title bars should use Windows' dark title bar.
+    // Only Comet's own dark theme sets this.
+    bool darkTitleBar = false;
 };
 
 class ThemesList
@@ -80,27 +72,20 @@ public:
     {
         return availableThemes[currentTheme].get();
     }
-    size_t GetCurrentThemeIndex() const
-    {
-        return currentTheme;
-    }
     void SetThemeAndApply(size_t themeIdx)
     {
-        if (availableThemes.empty()) return;
+        if (availableThemes.size() == 0) return;
 
-        // A config written while a custom theme existed can point past the end of the list.
-        if (themeIdx >= availableThemes.size())
-            themeIdx = availableThemes.size() - 1;
-
+        if (themeIdx > availableThemes.size())
+        {
+            SetThemeAndApply(availableThemes.size() - 1);
+            return;
+        }
         currentTheme = themeIdx;
-        availableThemes[currentTheme]->ApplyTheme();
+        GetCurrentTheme()->ApplyTheme();
     }
     void ReloadThemesList();
     void OpenThemeListFolder() const;
-
-    // Writes the theme to <themes folder>/<name>.yml, reloads the list and selects the saved
-    // theme. Returns false with an explanation in error when the file cannot be written.
-    bool SaveTheme(const AppTheme& theme, std::string& error);
 private:
     std::shared_ptr<AppTheme> ParseTheme(std::string path);
     ImVec4 ParseColor(const YAML::Node& node, const ImVec4& defaultColor);

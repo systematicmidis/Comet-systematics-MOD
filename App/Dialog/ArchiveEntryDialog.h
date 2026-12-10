@@ -6,6 +6,7 @@
 #include <vector>
 
 class MainWindow;
+class Localization;
 
 // A picker for archives that contain more than one named MIDI. The automatic loader still picks
 // the largest track when the archive has only one candidate; this dialog only appears when the
@@ -13,22 +14,19 @@ class MainWindow;
 class ArchiveEntryDialog : public Dialog
 {
 public:
-	ArchiveEntryDialog(MainWindow* window) : Dialog("archive_entry_dialog"), window(window) {}
+	ArchiveEntryDialog(MainWindow* window, Localization* localization)
+		: Dialog("archive_entry_dialog", localization), window(window) {}
 
-	const char* GetTitle() override { return "Choose a MIDI in the archive"; }
+	const char* GetTitleTranslationKey() override { return "dialog.archive_entry.title"; }
 	void DrawContent() override;
 	ImVec2 GetInitialSize() override { return ImVec2(620.0f, 430.0f); }
-	ImGuiWindowFlags GetWindowFlags() override
-	{
-		return ImGuiWindowFlags_NoSavedSettings;
-	}
 
 	void Open(const std::string& archivePath, const std::vector<ArchiveLoader::EntryInfo>& entries)
 	{
 		this->archivePath = archivePath;
 		this->entries = entries;
 		selected = 0;
-		openRequest = true;
+		Dialog::Open();
 	}
 
 private:

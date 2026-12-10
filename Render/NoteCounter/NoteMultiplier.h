@@ -41,6 +41,19 @@ namespace NoteMultiplier
 		return CountDigitsWith(count, config->multiplier.value, config->multiplier.melodyNotes, countPlain);
 	}
 
+	// The same formula stated in the terms the per-track weights use: `weighted` is the note count
+	// of the farmed tracks (already times their weights) and `plain` the notes of the tracks pinned
+	// to 1x, which are never inflated. Melody notes are carved out of the weighted part, so a
+	// uniform weight reproduces CountDigits exactly.
+	inline std::string CountWeighted(const MIDIPlayerConfig* config, uint64_t weighted, uint64_t plain)
+	{
+		if (config == nullptr || !config->multiplier.IsActive())
+			return std::to_string(weighted + plain);
+
+		const uint64_t melody = std::min(config->multiplier.melodyNotes, weighted);
+		return Utils::BigMulAddU64(config->multiplier.value, weighted - melody, melody + plain);
+	}
+
 	// Note count as shown by the counter, e.g. "2,200,000,000,000".
 	inline std::string FormatCount(const MIDIPlayerConfig* config, uint64_t count, uint64_t countPlain = 0)
 	{

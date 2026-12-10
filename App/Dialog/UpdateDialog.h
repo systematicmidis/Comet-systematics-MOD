@@ -6,19 +6,21 @@
 
 #include <memory>
 
-// Help > Check for Updates: pick which branch to check, then either open it on GitHub or build it
-// here and install the result.
+// Help > Check for Updates: pick which branch to check, then install the newest release's
+// Comet-Release.exe or Comet-Debug.exe. Nothing is compiled on this PC.
 class UpdateDialog : public Dialog
 {
 public:
-	explicit UpdateDialog(UpdateChecker* checker) : Dialog("updateDialog"), checker(checker)
+	UpdateDialog(UpdateChecker* checker, Localization* localization)
+		: Dialog("update_dialog", localization), checker(checker)
 	{
 		builder = UpdateBuilder::Create();
 	}
 
-	const char* GetTitle() override { return "Check for Updates"; }
+	const char* GetTitleTranslationKey() override { return "menu.help.update"; }
 	void DrawContent() override;
 	void OnOpen() override;
+	ImVec2 GetInitialSize() override { return ImVec2(600.0f, 700.0f); }
 
 private:
 	void Check();

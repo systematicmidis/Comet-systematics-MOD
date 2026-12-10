@@ -33,7 +33,7 @@ public:
     void Destroy() override;
     std::string GetName() override { return "Prerendered Audio"; }
 
-    void Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer) override;
+    void Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer) override;
     void Stop() override;
     void Reset() override;
     void Mute() override;
@@ -70,7 +70,7 @@ private:
         return diff;
     }
 
-    void EventGeneratorLoop();
+    void EventGeneratorLoop(MIDISequence* src, uint64_t id);
     void RenderLoop(double startTime);
     // checks for timer pauses/navigation on a 10ms interval and adjusts the prerenderer as necessary (i think it's a weird way to do this lol)
     void TimerLoop();
@@ -89,7 +89,7 @@ private:
     double GetPlayerTime()
     {
         std::lock_guard<std::mutex> lock(bufferMutex);
-        return startTime + (bufferReadPos / 48000.0) * std::max(lastSpeed.load(), 0.01);
+        return startTime + ((double)bufferReadPos / (double)SAMPLE_RATE) * renderSpeed;
     }
 
     void WrappedCopy(float* src, int pos, int srcCount, float* dst, int pos2, int count);
@@ -118,7 +118,9 @@ private:
     std::atomic_bool muted{ false };
 
     double startTime = 0.0;
-    std::atomic<double> lastSpeed{ 1.0 };
+
+    // speed
+    std::atomic<double> renderSpeed{ 1.0 };   // speed the current buffer contents were rendered at
 
     // shared Event State
     std::vector<PrecalculatedEvent> prerenderedEvents;
@@ -167,7 +169,8 @@ private:
     double releaseRate = 1.0;
     std::atomic<double> preVolume{ 1.0 };
 
-    std::shared_ptr<MIDISequence> lastSeq;
+    uint64_t eventsSeqID = 0;
+    bool eventsValid = false;
 };
 #else
 class PrerenderedEngine : public AudioEngine
@@ -180,7 +183,7 @@ public:
     void Destroy() override {}
     std::string GetName() override { return "Prerendered Audio (Unsupported)"; }
 
-    void Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer) override {}
+    void Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer) override {}
     void Stop() override {}
     void Reset() override {}
     void Mute() override {}

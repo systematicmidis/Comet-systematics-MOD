@@ -3,6 +3,7 @@
 #include <memory>
 #include <yaml-cpp/yaml.h>
 
+#include "MIDIOut.h"
 #include "MIDI/MIDISequence.h"
 #include "MIDI/Timer/MIDITimer.h"
 
@@ -24,10 +25,7 @@ public:
 	virtual YAML::Node GetSettings() { return YAML::Node(); }
 	virtual void LoadSettings(const YAML::Node& node) {}
 
-	// Kept for engines that render the file itself rather than its notes.
-	virtual void SetSourcePath(const std::string& path) {}
-
-	virtual void Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer) = 0;
+	virtual void Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer) = 0;
 	virtual void Stop() = 0;
 	virtual void Reset() = 0;
 	virtual void Mute() = 0;
@@ -38,12 +36,13 @@ public:
 	// displays the engine's settings. kinda weird to define the method here but makes stuff easier ig
 	virtual void RenderSettings() { }
 protected:
-	std::shared_ptr<MIDISequence> seq;
+	MIDISequence* seq = nullptr;
 	std::shared_ptr<MIDITimer> timer;
 };
 
 enum class AudioEngineType
 {
+	Realtime,
 	Prerendered,
 	Maestro,
 	Count
@@ -59,7 +58,7 @@ class MIDIAudio
 public:
 	MIDIAudio();
 
-	void Start(std::shared_ptr<MIDISequence> seq, std::shared_ptr<MIDITimer> timer)
+	void Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 	{
 		AudioEngine* currentEngine = GetCurrentEngine();
 		currentEngine->seq = seq;
@@ -100,22 +99,11 @@ public:
 	void SwitchEngine(AudioEngineType engine);
 	AudioEngineList& GetEngineList();
 
-	void SetSourcePath(const std::string& path)
-	{
-		lastSourcePath = path;
-
-		for (auto& engine : audioEngines)
-		{
-			if (engine) engine->SetSourcePath(path);
-		}
-	}
-
 	YAML::Node GetSettings();
 	void LoadSettings(const YAML::Node& node);
 private:
-	AudioEngineType currentEngine = AudioEngineType::Prerendered;
-	// Remembered so an engine switched in after the song loaded still knows what to render.
-	std::string lastSourcePath;
+	std::shared_ptr<MIDIOut> midiOut;
+	AudioEngineType currentEngine = AudioEngineType::Realtime;
 
 	AudioEngineList audioEngines{ nullptr };
 };

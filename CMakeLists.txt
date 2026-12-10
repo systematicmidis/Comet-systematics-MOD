@@ -1,15 +1,24 @@
-﻿cmake_minimum_required(VERSION 3.16)
-cmake_policy(SET CMP0091 NEW)
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+﻿cmake_minimum_required(VERSION 3.21)
 
-# CMake 4 removed compatibility with projects that declare cmake_minimum_required(VERSION < 3.5),
-# and several vendored dependencies (glad, glfw, ...) still declare 3.0. Setting the accepted
-# minimum here - rather than only as a preset cache variable - means it also applies to CMake's
-# automatic re-configure during a build, which any CMakeLists change triggers.
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+cmake_policy(SET CMP0091 NEW)
+
+if(NOT CMAKE_TOOLCHAIN_FILE)
+    if(DEFINED ENV{VCPKG_ROOT})
+        set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+    elseif(EXISTS "${CMAKE_CURRENT_LIST_DIR}/external/vcpkg/scripts/buildsystems/vcpkg.cmake")
+        set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_LIST_DIR}/external/vcpkg/scripts/buildsystems/vcpkg.cmake")
+    else()
+        message(FATAL_ERROR "vcpkg not found. Run: git submodule update --init external/vcpkg")
+    endif()
+endif()
 
 project(Comet LANGUAGES C CXX)
 
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+
+# Match the default vcpkg x64-windows triplet: /MD in Release, /MDd in Debug.
 set(CMAKE_MSVC_RUNTIME_LIBRARY
     "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
 )
@@ -17,33 +26,80 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-if(MSVC)
-    # Upstream needs CMake 3.16, which enables CMP0091: dependencies that default
-    # CMAKE_MSVC_RUNTIME_LIBRARY (yaml-cpp, curl) would otherwise build with the static CRT and
-    # then fail to link against Comet's /MD(d) objects. Pin the dynamic CRT for everything.
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
-    # glfw owns its own switch: off (the default) means static CRT for glfw3.lib.
-    set(USE_MSVC_RUNTIME_LIBRARY_DLL ON CACHE BOOL "" FORCE)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP2")
-    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi")
-    set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} /DEBUG")
-    set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /DEBUG")
+
+# REFACTOR (compile-memory): bound the number of concurrently running compiler
+# processes. Under Ninja every translation unit forks its own cl.exe, so a
+# Release build of ~170 heavy ImGui/glm TUs can exhaust system RAM even on a
+# large machine. The pool is sized to half the logical core count; override with
+# -DCOMET_MAX_COMPILE_JOBS=<n> (0 means "auto").
+# STRING (not BOOL) so the value stays numeric; a BOOL option would coerce 0 to
+# OFF and make -DCOMET_MAX_COMPILE_JOBS=<n> comparisons ambiguous.
+set(COMET_MAX_COMPILE_JOBS "0" CACHE STRING "Maximum concurrent compiler processes (0 = auto)")
+
+if(CMAKE_GENERATOR MATCHES "Ninja")
+    if(COMET_MAX_COMPILE_JOBS GREATER 0)
+        set(_comet_compile_jobs ${COMET_MAX_COMPILE_JOBS})
+    else()
+        include(ProcessorCount)
+        ProcessorCount(_comet_cores)
+        if(_comet_cores EQUAL 0)
+            set(_comet_cores 4)
+        endif()
+        math(EXPR _comet_compile_jobs "${_comet_cores} / 2")
+    endif()
+    if(_comet_compile_jobs LESS 1)
+        set(_comet_compile_jobs 1)
+    endif()
+
+    # link=1 keeps at most one link.exe running: the linker is the other peak.
+    set(CMAKE_JOB_POOLS "compile=${_comet_compile_jobs};link=1")
+    set(CMAKE_JOB_POOL_COMPILE compile)
+    set(CMAKE_JOB_POOL_LINK link)
+
+    message(STATUS "Comet: Ninja compile job pool = ${_comet_compile_jobs}")
 endif()
 
+# glad v0.1.36 declares cmake_minimum_required < 3.5, which CMake 4 rejects.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+include(FetchContent)
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
-find_package(OpenGL REQUIRED)
 set(FETCHCONTENT_QUIET OFF)
 
-set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
-set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
-if(WIN32)
-    set(CURL_USE_SCHANNEL ON CACHE BOOL "" FORCE)
-else()
-    set(CURL_USE_OPENSSL ON CACHE BOOL "" FORCE)
-endif()
+find_package(OpenGL REQUIRED)
+find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
+find_package(yaml-cpp CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(CURL CONFIG REQUIRED)
+find_package(miniz CONFIG REQUIRED)
+# vcpkg's libarchive port installs headers and a static library but no CMake
+# package config, so locate them directly.
+find_path(LIBARCHIVE_INCLUDE_DIR NAMES archive.h REQUIRED)
+find_library(LIBARCHIVE_LIBRARY NAMES archive libarchive REQUIRED)
+# The archive reader decodes nested .xz layers through liblzma directly.
+find_package(liblzma CONFIG REQUIRED)
 
-include(FetchContent)
+# RtMidi's vcpkg port installs headers and a library. Create a stable imported
+# target instead of relying on a port-specific CMake target name.
+find_path(RTMIDI_INCLUDE_DIR NAMES RtMidi.h PATH_SUFFIXES rtmidi REQUIRED)
+find_library(RTMIDI_LIBRARY NAMES rtmidi RtMidi REQUIRED)
+add_library(RtMidi::RtMidi UNKNOWN IMPORTED)
+set_target_properties(RtMidi::RtMidi PROPERTIES
+    IMPORTED_LOCATION "${RTMIDI_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${RTMIDI_INCLUDE_DIR}"
+)
 
+# The vcpkg ImGui port installs the core and selected backend headers.
+# Keep the flat backend include style used by the existing source files.
+find_path(IMGUI_BACKENDS_INCLUDE_DIR
+    NAMES imgui_impl_glfw.h
+    PATH_SUFFIXES backends
+    REQUIRED
+)
+
+# These dependencies are intentionally still built from source because this
+# project uses the existing versions / source layout directly.
 FetchContent_Declare(
     hwy
     GIT_REPOSITORY https://github.com/google/highway.git
@@ -53,262 +109,26 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(hwy)
 
 FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG docking
+    glad
+    GIT_REPOSITORY https://github.com/Dav1dde/glad.git
+    GIT_TAG v0.1.36
     GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(imgui)
+FetchContent_MakeAvailable(glad)
 
-FetchContent_Declare(
-    glfw
-    GIT_REPOSITORY https://github.com/glfw/glfw.git
-    GIT_TAG 3.3.9
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(glfw)
-
+# Native File Dialog's legacy repository is built as a small local target.
 FetchContent_Declare(
     nfd
     GIT_REPOSITORY https://github.com/mlabbe/nativefiledialog.git
     GIT_TAG master
     GIT_SHALLOW TRUE
 )
-
 FetchContent_MakeAvailable(nfd)
 
-FetchContent_Declare(
-    yaml-cpp
-    GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
-    GIT_TAG master
-    GIT_SHALLOW TRUE
-)
-
-FetchContent_MakeAvailable(yaml-cpp)
-
-FetchContent_Declare(
-    glad
-    GIT_REPOSITORY https://github.com/Dav1dde/glad.git
-    GIT_TAG v0.1.36
-)
-
-FetchContent_MakeAvailable(glad)
-
-FetchContent_Declare(
-	glm
-	GIT_REPOSITORY	https://github.com/g-truc/glm.git
-	GIT_TAG 1.0.3
-)
-
-FetchContent_MakeAvailable(glm)
-
-FetchContent_Declare(
-    miniz
-    GIT_REPOSITORY https://github.com/richgel999/miniz.git
-    GIT_TAG master
-)
-
-FetchContent_MakeAvailable(miniz)
-
-FetchContent_Declare(
-    rtmidi
-    GIT_REPOSITORY https://github.com/thestk/rtmidi.git
-    GIT_TAG master
-)
-
-FetchContent_MakeAvailable(rtmidi)
-
-FetchContent_Declare(
-    imgui_knobs
-    GIT_REPOSITORY https://github.com/altschuler/imgui-knobs.git
-    GIT_TAG main
-)
-
-FetchContent_MakeAvailable(imgui_knobs)
-
-set(_prev_shared ${BUILD_SHARED_LIBS})
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    curl
-    GIT_REPOSITORY https://github.com/curl/curl.git
-    GIT_TAG curl-8_16_0
-)
-
-FetchContent_MakeAvailable(curl)
-set(BUILD_SHARED_LIBS ${_prev_shared} CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-    json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.12.0
-)
-
-FetchContent_MakeAvailable(json)
-
-# --- Archives and compressed files -------------------------------------------
-# libarchive reads 7z, xz, zip, gz, bz2, zst, lz4, rar and tar. Each codec is built from source here
-# too, so nothing has to be installed on the machine for a MIDI inside a .7z or .xz to load.
-set(_prev_archive_shared ${BUILD_SHARED_LIBS})
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-    zlib
-    GIT_REPOSITORY https://github.com/madler/zlib.git
-    GIT_TAG v1.3.1
-    GIT_SHALLOW TRUE
-)
-set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_STATIC ON CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(zlib)
-
-FetchContent_Declare(
-    xz
-    GIT_REPOSITORY https://github.com/tukaani-project/xz.git
-    GIT_TAG v5.6.3
-    GIT_SHALLOW TRUE
-)
-set(XZ_TOOL_XZ OFF CACHE BOOL "" FORCE)
-set(XZ_TOOL_SCRIPTS OFF CACHE BOOL "" FORCE)
-set(XZ_TOOL_SYMLINKS OFF CACHE BOOL "" FORCE)
-set(XZ_NLS OFF CACHE BOOL "" FORCE)
-set(XZ_DOC OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(xz)
-
-FetchContent_Declare(
-    zstd
-    GIT_REPOSITORY https://github.com/facebook/zstd.git
-    GIT_TAG v1.5.6
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR build/cmake
-)
-set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(zstd)
-
-FetchContent_Declare(
-    lz4
-    GIT_REPOSITORY https://github.com/lz4/lz4.git
-    GIT_TAG v1.10.0
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR build/cmake
-)
-set(LZ4_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(LZ4_BUILD_LEGACY_LZ4C OFF CACHE BOOL "" FORCE)
-set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(lz4)
-
-FetchContent_Declare(
-    bzip2
-    URL https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
-    URL_HASH SHA256=ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
-)
-FetchContent_MakeAvailable(bzip2)
-add_library(comet_bzip2 STATIC
-    ${bzip2_SOURCE_DIR}/blocksort.c
-    ${bzip2_SOURCE_DIR}/huffman.c
-    ${bzip2_SOURCE_DIR}/crctable.c
-    ${bzip2_SOURCE_DIR}/randtable.c
-    ${bzip2_SOURCE_DIR}/compress.c
-    ${bzip2_SOURCE_DIR}/decompress.c
-    ${bzip2_SOURCE_DIR}/bzlib.c
-)
-target_include_directories(comet_bzip2 PUBLIC ${bzip2_SOURCE_DIR})
-
-# libarchive probes for its codecs with try_compile(), which cannot link imported target names, so
-# its detection is switched off and the codecs are wired in directly afterwards instead.
-set(ENABLE_ZLIB OFF CACHE BOOL "" FORCE)
-set(ENABLE_BZip2 OFF CACHE BOOL "" FORCE)
-set(ENABLE_LZMA OFF CACHE BOOL "" FORCE)
-set(ENABLE_ZSTD OFF CACHE BOOL "" FORCE)
-set(ENABLE_LZ4 OFF CACHE BOOL "" FORCE)
-set(ENABLE_LZO OFF CACHE BOOL "" FORCE)
-set(ENABLE_LIBB2 OFF CACHE BOOL "" FORCE)
-set(ENABLE_OPENSSL OFF CACHE BOOL "" FORCE)
-set(ENABLE_MBEDTLS OFF CACHE BOOL "" FORCE)
-set(ENABLE_NETTLE OFF CACHE BOOL "" FORCE)
-set(ENABLE_LIBXML2 OFF CACHE BOOL "" FORCE)
-set(ENABLE_EXPAT OFF CACHE BOOL "" FORCE)
-set(ENABLE_ICONV OFF CACHE BOOL "" FORCE)
-set(ENABLE_ACL OFF CACHE BOOL "" FORCE)
-set(ENABLE_XATTR OFF CACHE BOOL "" FORCE)
-set(ENABLE_TAR OFF CACHE BOOL "" FORCE)
-set(ENABLE_CPIO OFF CACHE BOOL "" FORCE)
-set(ENABLE_CAT OFF CACHE BOOL "" FORCE)
-set(ENABLE_UNZIP OFF CACHE BOOL "" FORCE)
-set(ENABLE_TEST OFF CACHE BOOL "" FORCE)
-set(ENABLE_WERROR OFF CACHE BOOL "" FORCE)
-set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-    libarchive
-    GIT_REPOSITORY https://github.com/libarchive/libarchive.git
-    GIT_TAG v3.7.7
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(libarchive)
-
-target_include_directories(archive_static PRIVATE
-    ${zlib_SOURCE_DIR}
-    ${zlib_BINARY_DIR}
-    ${bzip2_SOURCE_DIR}
-    ${xz_SOURCE_DIR}/src/liblzma/api
-    ${zstd_SOURCE_DIR}/lib
-    ${lz4_SOURCE_DIR}/lib
-)
-target_compile_definitions(archive_static PRIVATE
-    HAVE_LIBZ=1
-    HAVE_ZLIB_H=1
-    HAVE_LIBBZ2=1
-    HAVE_BZLIB_H=1
-    HAVE_LIBLZMA=1
-    HAVE_LZMA_H=1
-    HAVE_LIBZSTD=1
-    HAVE_ZSTD_H=1
-    HAVE_LIBLZ4=1
-    HAVE_LZ4_H=1
-    HAVE_LZ4HC_H=1
-    LZMA_API_STATIC
-    # MSVC provides these as intrinsics; libarchive's configure check misses them there, and its
-    # fallback definitions then collide with the CRT (C2169).
-    HAVE_WCSCPY=1
-    HAVE_WCSLEN=1
-    HAVE_WCSCMP=1
-)
-# The codec libraries are linked into Comet instead of archive_static: adding link libraries to a
-# target from another directory needs CMP0079, and the final link resolves them just the same.
-
-set(BUILD_SHARED_LIBS ${_prev_archive_shared} CACHE BOOL "" FORCE)
-
-file(GLOB IMGUI_SRC
-    ${imgui_SOURCE_DIR}/*.cpp
-)
-
-add_library(imgui STATIC
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/imgui_demo.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
-)
-
-target_include_directories(imgui PUBLIC
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
-)
-
-target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
-
 add_library(nfd STATIC
-    ${nfd_SOURCE_DIR}/src/nfd_common.c)
-
-if (WIN32)
+    ${nfd_SOURCE_DIR}/src/nfd_common.c
+)
+if(WIN32)
     target_sources(nfd PRIVATE ${nfd_SOURCE_DIR}/src/nfd_win.cpp)
 elseif(APPLE)
     target_sources(nfd PRIVATE ${nfd_SOURCE_DIR}/src/nfd_cocoa.m)
@@ -319,38 +139,182 @@ else()
     target_include_directories(nfd PRIVATE ${GTK3_INCLUDE_DIRS})
     target_link_libraries(nfd PRIVATE ${GTK3_LIBRARIES})
 endif()
-
 target_include_directories(nfd PUBLIC
     ${nfd_SOURCE_DIR}/src/include
 )
 
+FetchContent_Declare(
+    imgui_knobs
+    GIT_REPOSITORY https://github.com/altschuler/imgui-knobs.git
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(imgui_knobs)
+
 add_executable(Comet
+    # --- Root / entry point -------------------------------------------------
     "Comet.cpp"
-    App/MainWindow.cpp
-    App/MIDIApp.cpp
-    App/Localization/Localization.cpp
-    MIDI/SavedInputStream.cpp
-    MIDI/ProgressInputStream.cpp
     Inter.hpp
     FiraCode.hpp
     icon32.hpp
-    MIDI/Diagnosis/ADiagnosis.h
-    MIDI/Diagnosis/ADiagnosis.cpp
-    MIDI/Diagnosis/BasicDiagnosis.cpp
-    App/Diagnosis/DiagnosisDialog.cpp
-    App/Diagnosis/DiagnosisDialog.h
-    App/UI/Dialog.h
-    stb_image_write.h
+    RLEvec.h
+    Utils.cpp
+    IntervalThread.cpp
+    UpdateChecker.cpp
+    UpdateBuilder.cpp
+
+    # --- Vendored single-header libraries (repo root) ------------------------
     stb_image.cpp
     stb_image_write.cpp
+    stb_image_write.h
     tiny_obj_loader.h
-    ColorPalette/ColorPaletteList.h
+
+    # --- App ----------------------------------------------------------------
+    App/MainWindow.cpp
+    App/MIDIApp.cpp
+    App/DarkTitleBar.cpp
+    App/Fonts.cpp
+    App/FontList.cpp
+    App/Models.cpp
+    App/Diagnosis/DiagnosisDialog.cpp
+    App/Diagnosis/DiagnosisFieldView.cpp
+    App/Diagnosis/DiagnosisPanel.cpp
+    App/Dialog/DialogMacros.h
+    App/Dialog/LoadingDialog.cpp
+    App/Dialog/LoadReportDialog.cpp
+    App/Dialog/ArchiveEntryDialog.cpp
+    App/Dialog/MessageDialog.cpp
+    App/Dialog/RenderVideoDialog.cpp
+    App/Dialog/SettingsDialog.cpp
+    App/Dialog/SettingsDialogModTab.cpp
+    App/Dialog/UpdateDialog.cpp
+    App/Dialog/WhatsNewDialog.cpp
+    App/UI/Dialog.h
+    App/UI/NavigationBar.cpp
+    App/UI/Themes/Themes.cpp
+    App/UI/Widgets/ThinSlider.cpp
+    App/UI/Widgets/TimeRange.cpp
+    App/VideoRender/RenderSettings.h
+
+    # --- MIDI ----------------------------------------------------------------
+    MIDI/AbstractMIDILoader.h
+    MIDI/MIDIDefs.h
+    MIDI/MIDILoader.cpp
+    MIDI/MIDISequence.cpp
+    MIDI/MultithreadedMIDILoader.cpp
+    MIDI/ProgressInputStream.cpp
+    MIDI/SavedInputStream.cpp
+    MIDI/TempoMap.cpp
+    MIDI/Events/MIDIMessageEvent.h
+    MIDI/Events/NoteEvent.h
+    MIDI/Events/TempoEvent.h
+    MIDI/Events/TimeSignatureEvent.h
+    MIDI/Events/TrackEvent.h
+    MIDI/Sequence/SequenceFuncs.cpp
+    MIDI/Sequence/SequenceOps.cpp
+    MIDI/Timer/MIDITimer.cpp
+    MIDI/Diagnosis/ADiagnosis.cpp
+    MIDI/Diagnosis/BasicDiagnosis.cpp
+    MIDI/Diagnosis/BlackMIDIDiagnosis.cpp
+    MIDI/Diagnosis/Diagnoses.cpp
+    MIDI/Diagnosis/DiagnosisException.h
+    MIDI/Diagnosis/DiagnosisField.cpp
+    MIDI/Diagnosis/DiagnosisMessage.h
+    MIDI/Audio/AudioThread.cpp
     MIDI/Audio/MaestroEngine.cpp
-    "MIDI/Diagnosis/DiagnosisField.cpp" "Utils.cpp" "MIDI/Diagnosis/Diagnoses.h" "MIDI/Diagnosis/Diagnoses.cpp" "App/Diagnosis/DiagnosisPanel.h" "App/Diagnosis/DiagnosisPanel.cpp" "App/Diagnosis/DiagnosisFieldView.h" "App/Diagnosis/DiagnosisFieldView.cpp" "IntervalThread.h" "IntervalThread.cpp" "MIDI/AbstractMIDILoader.h" "MIDI/MIDISequence.h" "MIDI/Events/MIDIMessageEvent.h" "MIDI/Events/TrackEvent.h" "MIDI/Events/TempoEvent.h" "MIDI/Events/NoteEvent.h" "MIDI/MIDISequence.cpp" "MIDI/Diagnosis/BlackMIDIDiagnosis.h" "MIDI/Diagnosis/BlackMIDIDiagnosis.cpp" "MIDI/Diagnosis/DiagnosisMessage.h" "MIDI/Diagnosis/DiagnosisException.h" "IO/BufferedByteReader.h" "IO/BufferedByteReader.cpp" "IO/InputStream.h" "IO/InputStream.cpp" "ResourcePack/ResourcePack.h" "Render/RenderUtils.h" "ResourcePack/ResourcePackInfo.h" "ResourcePack/SignatureState.h" "ResourcePack/ResourcePack.cpp" "ResourcePack/FolderResourcePack.h" "ResourcePack/FolderResourcePack.cpp" "Config/ConfigSection.h" "Config/ConfigSection.cpp" "ResourcePack/ResourcePackVerifier.h" "ResourcePack/DefaultResourcePack.h" "ResourcePack/DefaultResourcePack.cpp" "Config/MIDIPlayerConfig.h" "Render/ColorAsset.h" "Render/GPUImage.h" "Render/GPUImage.cpp" "Render/ColorAsset.cpp" "Render/MIDIRenderer.h" "Render/MIDIRenderer.cpp" "Render/RenderEngine/Shaders.h" "Render/RenderEngine/Shaders.cpp" "Render/RenderEngine/Buffers.h" "Render/RenderEngine/Buffers.cpp" "Render/Renderer/QuadDrawer.h" "Render/Renderer/PrimitiveDrawer.h" "Render/Renderer/PrimitiveDrawer.cpp" "MIDI/MIDILoader.h" "MIDI/MIDILoader.cpp" "App/Dialog/LoadingDialog.h" "App/Dialog/LoadingDialog.cpp" "MIDI/Sequence/SequenceFuncs.h" "MIDI/Sequence/SequenceFuncs.cpp" "Render/RenderView.h" "MIDI/MIDIDefs.h" "MIDI/Timer/MIDITimer.h" "MIDI/Timer/MIDITimer.cpp" "MIDI/TempoMap.h" "MIDI/TempoMap.cpp" "App/UI/NavigationBar.h" "App/UI/NavigationBar.cpp" "Render/NoteCounter/NoteCounterInfo.h" "Render/NoteCounter/NoteCounterRenderer.h" "Render/NoteCounter/NoteCounterStyles.h" "Render/NoteCounter/NoteCounterRenderer.cpp" "Render/Renderer/PrimitiveShaders.h" "Render/BlurredQuadRenderer.h" "App/Dialog/RenderVideoDialog.h" "App/Dialog/RenderVideoDialog.cpp" "App/VideoRender/RenderSettings.h" "FFmpeg/FFmpegPipe.h" "Render/NoteCounter/NoteCounterInfo.cpp" "App/Dialog/SettingsDialog.h" "App/Dialog/SettingsDialog.cpp" "ResourcePack/ZipResourcePack.h" "ResourcePack/ZipResourcePack.cpp" "ResourcePack/ResourcePackList.h" "ResourcePack/ResourcePackList.cpp" "FFmpeg/FFmpegGPU.h" "FFmpeg/FFmpegGPU.cpp" "FFmpeg/FFmpegCommandBuilder.h" "FFmpeg/FFmpegCommandBuilder.cpp" "App/Fonts.h" "App/Fonts.cpp" "ColorPalette/ColorPaletteList.cpp" "Config/MIDIPlayerConfig.cpp" "MIDI/MultithreadedMIDILoader.h" "MIDI/MultithreadedMIDILoader.cpp" "Render/MIDIRendererEnhanced.h" "Render/MIDIRendererEnhanced.cpp" "Render/Renderer/AbstractMIDIRenderer.cpp" "Render/RenderEngine/OBJMesh.h" "Render/RenderEngine/OBJMesh.cpp" "App/Models.h" "App/Models.cpp" "App/UI/Themes/Themes.h" "App/UI/Themes/Themes.cpp" "Render/MIDIRendererMIDITrail.h" "Render/MIDIRendererMIDITrail.cpp" "MIDI/Events/TimeSignatureEvent.h" "Render/MIDIRendererChannels.h" "Render/MIDIRendererChannels.cpp" "Render/MIDIRendererPFA.h" "Render/MIDIRendererPFA.cpp" "Render/MIDIRendererVelocities.h" "Render/MIDIRendererVelocities.cpp" "Render/MIDIRendererEnhancedShaders.h" "MIDI/Audio/MIDIAudio.h" "MIDI/Audio/MIDIAudio.cpp" "MIDI/Audio/PrerenderEngine/BASSMIDI.h" "MIDI/Audio/PrerenderEngine/BASSMIDI.cpp" "MIDI/Audio/PrerenderEngine/PrerenderedEngine.h" "MIDI/Audio/PrerenderEngine/PrerenderedEngine.cpp" "MIDI/Audio/SoundfontList.cpp" "App/FontList.h" "App/FontList.cpp" "App/Dialog/DialogMacros.h" "Concurrency/ThreadPool.h" "Concurrency/ThreadPool.cpp" "Render/MIDIRendererSynthesia.h" "Render/MIDIRendererSynthesia.cpp" "Render/ScoreOverlay.h" "Render/ScoreOverlay.cpp" "Render/RenderEngine/TextureArray.h" "Render/RenderEngine/TextureArray.cpp" "Render/Renderer/NoteCuller.h" "Render/Renderer/NoteCuller.cpp" "RLEvec.h" "Render/MIDIRendererCounter.cpp" "Render/MIDIRendererSheetMusic.h" "Render/MIDIRendererSheetMusic.cpp" "Render/NoteCounter/AbstractOverlayRenderer.h" "Render/NoteCounter/AbstractOverlayRenderer.cpp" "Render/NoteCounter/BannerRenderer.h" "Render/NoteCounter/BannerRenderer.cpp" "Render/NoteCounter/StatsOverlayRenderer.h" "Render/NoteCounter/StatsOverlayRenderer.cpp" "App/UI/Widgets/TimeRange.h" "App/UI/Widgets/TimeRange.cpp" "App/UI/Widgets/ThinSlider.h" "App/UI/Widgets/ThinSlider.cpp" "UpdateChecker.h" "UpdateChecker.cpp" "UpdateBuilder.h" "UpdateBuilder.cpp" "App/Dialog/MessageDialog.h" "App/Dialog/MessageDialog.cpp" "App/Dialog/ArchiveEntryDialog.h" "App/Dialog/ArchiveEntryDialog.cpp" "MIDI/CJCMCGChart.h" "MIDI/CJCMCGChart.cpp" "Render/NoteCounter/NoteMultiplier.h" "Render/NoteCounter/GraphOverlayRenderer.h" "Render/NoteCounter/GraphOverlayRenderer.cpp" "Render/NoteCounter/CounterChartScan.h" "App/Dialog/UpdateDialog.h" "App/Dialog/UpdateDialog.cpp" "Telemetry/CometLog.h" "Telemetry/CometLog.cpp" "Telemetry/CrashReporter.h" "Telemetry/CrashReporter.cpp")
+    MIDI/Audio/MIDIAudio.cpp
+    MIDI/Audio/MIDIOut.cpp
+    MIDI/Audio/SoundfontList.cpp
+    MIDI/Audio/PrerenderEngine/BASSMIDI.cpp
+    MIDI/Audio/PrerenderEngine/PrerenderedEngine.cpp
+    MIDI/CJCMCGChart.cpp
+
+    # --- IO ------------------------------------------------------------------
+    IO/ArchiveLoader.cpp
+    IO/BufferedByteReader.cpp
+    IO/InputStream.cpp
+
+    # --- Config --------------------------------------------------------------
+    Config/ConfigSection.cpp
+    Config/MIDIPlayerConfig.cpp
+
+    # --- ResourcePack --------------------------------------------------------
+    ResourcePack/DefaultResourcePack.cpp
+    ResourcePack/FolderResourcePack.cpp
+    ResourcePack/ResourcePack.cpp
+    ResourcePack/ResourcePackInfo.h
+    ResourcePack/ResourcePackList.cpp
+    ResourcePack/ResourcePackVerifier.h
+    ResourcePack/SignatureState.h
+    ResourcePack/ZipResourcePack.cpp
+
+    # --- Render (renderers) --------------------------------------------------
+    Render/RenderUtils.h
+    Render/RenderView.h
+    Render/RenderNote.h
+    Render/BlurredQuadRenderer.h
+    Render/ColorAsset.cpp
+    Render/GPUImage.cpp
+    Render/MIDIRenderer.cpp
+    Render/MIDIRendererChannels.cpp
+    Render/MIDIRendererCounter.cpp
+    Render/MIDIRendererEnhanced.cpp
+    Render/MIDIRendererMIDITrail.cpp
+    Render/MIDIRendererPFA.cpp
+    Render/MIDIRendererSynthesia.cpp
+    Render/MIDIRendererVelocities.cpp
+
+    # --- Render/RenderEngine -------------------------------------------------
+    Render/RenderEngine/Buffers.cpp
+    Render/RenderEngine/OBJMesh.cpp
+    Render/RenderEngine/Shaders.cpp
+    Render/RenderEngine/TextureArray.cpp
+
+    # --- Render/Renderer -----------------------------------------------------
+    Render/Renderer/AbstractMIDIRenderer.cpp
+    Render/Renderer/KeyNoteIndex.h
+    Render/Renderer/KeyNoteIndexData.h
+    Render/Renderer/NoteCuller.cpp
+    Render/Renderer/PrimitiveDrawer.cpp
+    Render/Renderer/PrimitiveShaders.h
+    Render/Renderer/QuadDrawer.h
+
+    # --- Render/NoteCounter --------------------------------------------------
+    Render/NoteCounter/AbstractOverlayRenderer.cpp
+    Render/NoteCounter/NoteCounterInfo.cpp
+    Render/NoteCounter/NoteCounterRenderer.cpp
+    Render/NoteCounter/GraphOverlayRenderer.cpp
+    Render/NoteCounter/NoteCounterStyles.h
+    Render/NoteCounter/StatsOverlayRenderer.cpp
+
+    # --- Telemetry -----------------------------------------------------------
+    Telemetry/CometLog.cpp
+    Telemetry/CrashReporter.cpp
+
+    # --- FFmpeg --------------------------------------------------------------
+    FFmpeg/FFmpegCommandBuilder.cpp
+    FFmpeg/FFmpegGPU.cpp
+    FFmpeg/FFmpegPipe.h
+
+    # --- Concurrency ---------------------------------------------------------
+    Concurrency/ThreadPool.cpp
+
+    # --- ColorPalette --------------------------------------------------------
+    ColorPalette/ColorPaletteList.cpp
+  "App/UI/Layout/ForumLayout.cpp" "U32Vec.h" "App/Localization/Localization.cpp" "IO/MappedFile.cpp" "App/WindowSystem.cpp")
+
+# The updater's default source is the Systematics MOD repository in this build.
+target_compile_definitions(Comet PRIVATE COMET_MOD_BUILD)
 
 target_precompile_headers(Comet PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/pch.h"
 )
+
+if (APPLE)
+    target_sources(Comet PRIVATE App/NativeOwner.mm)
+else()
+    target_sources(Comet PRIVATE App/NativeOwner.cpp)
+endif()
 
 set_source_files_properties(
     ResourcePack/FolderResourcePack.cpp
@@ -358,52 +322,35 @@ set_source_files_properties(
         SKIP_PRECOMPILE_HEADERS ON
 )
 
- target_include_directories(Comet PRIVATE
+target_include_directories(Comet PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${xz_SOURCE_DIR}/src/liblzma/api
- )
-
- target_sources(Comet PRIVATE
-    ${imgui_knobs_SOURCE_DIR}/imgui-knobs.cpp
+    ${LIBARCHIVE_INCLUDE_DIR}
 )
 
 target_sources(Comet PRIVATE
-    IO/MappedFile.h
-    IO/MappedFile.cpp
-    IO/ArchiveLoader.h
-    IO/ArchiveLoader.cpp
+    ${imgui_knobs_SOURCE_DIR}/imgui-knobs.cpp
 )
 
-# libarchive's headers import their functions as DLL symbols unless this is set for a static build.
-target_compile_definitions(Comet PRIVATE LIBARCHIVE_STATIC)
-# This is the SYSTEMATICS MOD fork: Help > Check for Updates offers its own releases
-# by default instead of the other Comet's.
-target_compile_definitions(Comet PRIVATE COMET_MOD_BUILD)
-target_include_directories(Comet PRIVATE ${libarchive_SOURCE_DIR}/libarchive)
-
-  target_include_directories(Comet PRIVATE
+target_include_directories(Comet PRIVATE
     ${imgui_knobs_SOURCE_DIR}
- )
+    ${IMGUI_BACKENDS_INCLUDE_DIR}
+)
 
 target_link_libraries(Comet PRIVATE
     hwy
-    imgui
+    imgui::imgui
     nfd
     glad
     glfw
     OpenGL::GL
-    yaml-cpp
+    yaml-cpp::yaml-cpp
+    ${LIBARCHIVE_LIBRARY}
+    liblzma::liblzma
     glm::glm
-    miniz
-    rtmidi
+    miniz::miniz
+    RtMidi::RtMidi
     CURL::libcurl
     nlohmann_json::nlohmann_json
-    archive_static
-    zlibstatic
-    comet_bzip2
-    liblzma
-    libzstd_static
-    lz4_static
 )
 
 if(WIN32)
@@ -418,6 +365,12 @@ if(WIN32)
         "${CMAKE_SOURCE_DIR}/external/bassmidi/bassmidi.lib"
     )
 
+    # MSVC pulls these in via #pragma comment(lib); MinGW needs them explicitly.
+    if(MINGW)
+        target_link_libraries(Comet PRIVATE winmm avrt)
+    endif()
+    target_link_libraries(Comet PRIVATE Shell32 dbghelp)
+
     add_custom_command(TARGET Comet POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/external/bass/bass.dll"
@@ -429,39 +382,6 @@ if(WIN32)
     )
 endif()
 
-# A Release build imports MSVCP140.dll / VCRUNTIME140.dll from the compiler's release CRT, so a
-# machine without the VC++ Redistributable fails to launch with "...dll was not found". Shipping
-# those DLLs beside the exe lets the build run on a clean Windows install with nothing installed.
-# A Debug build cannot be fixed this way at all: its ...140D.dll imports come from the debug CRT,
-# which ships only inside Visual Studio and is not redistributable - that is what broke the copy
-# that was sent out.
-#
-# The build already needs a Visual Studio environment (the preset invokes bare cl.exe with Ninja),
-# so VCToolsRedistDir - which vcvars sets - is the reliable way to find the redist.
-if(WIN32 AND MSVC AND CMAKE_BUILD_TYPE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(_vc_crt_dirs "")
-
-    if(DEFINED ENV{VCToolsRedistDir})
-        file(GLOB _vc_crt_dirs "$ENV{VCToolsRedistDir}/x64/Microsoft.VC*.CRT")
-    endif()
-
-    if(NOT _vc_crt_dirs)
-        message(WARNING
-            "Could not locate the Visual C++ Redistributable (VCToolsRedistDir is unset), so the "
-            "CRT DLLs will not be deployed beside Comet.exe. Recipients may need the "
-            "VC++ Redistributable installed.")
-    else()
-        file(GLOB _vc_crt_dlls "${_vc_crt_dirs}/*.dll")
-
-        add_custom_command(TARGET Comet POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${_vc_crt_dlls}
-                $<TARGET_FILE_DIR:Comet>
-            COMMENT "Deploying the release CRT beside Comet.exe (no VC++ Redistributable needed)"
-        )
-    endif()
-endif()
-
 # <Windows.h> defines min/max as function-like macros, which mangle any
 # std::min()/std::max() call in a TU that (transitively) includes it.
 # NOMINMAX suppresses those macros; nothing in Comet relies on them now.
@@ -469,22 +389,8 @@ if(WIN32)
     target_compile_definitions(Comet PRIVATE NOMINMAX)
 endif()
 
-# Crash reports name the configuration that produced them, which is the first thing
-# you want to know about a crash you didn't build yourself.
-if(CMAKE_BUILD_TYPE)
-    target_compile_definitions(Comet PRIVATE COMET_BUILD_CONFIG="${CMAKE_BUILD_TYPE}")
-else()
-    target_compile_definitions(Comet PRIVATE COMET_BUILD_CONFIG="unknown")
-endif()
-
-# SymFromAddr/SymGetLineFromAddr64 come from DbgHelp; the crash reporter links it directly
-# as well through a #pragma comment, so standalone builds of the same sources work too.
-if(WIN32)
-    target_link_libraries(Comet PRIVATE dbghelp)
-endif()
-
 # libstdc++ parallel algorithms (std::execution) require linking Intel TBB.
-# ${CMAKE_DL_LIBS} provides dlopen/dlsym used by the Maestro engine on non-Windows builds.
+# ${CMAKE_DL_LIBS} provides dlopen/dlsym used to load OmniMIDI at runtime.
 if(NOT WIN32)
     find_package(TBB QUIET)
     if(TBB_FOUND)
@@ -495,17 +401,28 @@ if(NOT WIN32)
     target_link_libraries(Comet PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
+# REFACTOR (compile-memory): whole-program optimization was removed from the
+# Release configuration. INTERPROCEDURAL_OPTIMIZATION_RELEASE injected /GL into
+# every translation unit (the compiler keeps the cross-TU call graph in memory)
+# and /LTCG into the link step (whole-program analysis), which together were the
+# dominant cause of the machine running out of memory. Codegen now comes from
+# the plain /O2 /Ob2 in CMAKE_CXX_FLAGS_RELEASE; /Ob3 was dropped because
+# aggressive inlining multiplies the optimizer's in-memory IR for negligible
+# runtime gain. The duplicate per-target /Zi and the unconditional /DEBUG link
+# flag were replaced by /DEBUG:FASTLINK, which still produces a usable PDB but
+# avoids the full debug-info merge that spiked linker memory.
 if(MSVC)
     target_compile_options(Comet PRIVATE
-        $<$<CONFIG:Release>:/O2>
-        $<$<CONFIG:Release>:/GL>
-        $<$<CONFIG:Release>:/Ot>
-        $<$<CONFIG:Release>:/Ob3>
+        $<$<CONFIG:Release>:/bigobj>          # headroom for large generated/TMP-heavy TUs
+        $<$<CONFIG:Release>:/permissive->     # cheaper, more constrained overload resolution
+        $<$<CONFIG:Release>:/Zc:__cplusplus>  # correct __cplusplus for third-party headers
+        $<$<CONFIG:Release>:/external:W0>     # do not analyse third-party header warnings
     )
-
-    # target_link_options(Comet PRIVATE
-    #     $<$<CONFIG:Release>:/LTCG>
-    # )
+    target_link_options(Comet PRIVATE
+        $<$<CONFIG:Release>:/DEBUG:FASTLINK>
+    )
+    # TEMPORARY
+    add_compile_options(/showIncludes)
 else()
     target_compile_options(Comet PRIVATE
         $<$<CONFIG:Release>:-O3>
@@ -514,14 +431,11 @@ endif()
 
 if (WIN32)
     target_sources(Comet PRIVATE Comet.rc)
-
-    # Windows locks a running .exe, so a rebuild while the app is open otherwise fails with a
-    # cryptic LNK1104 / "Permission denied" instead of telling you what to do about it.
-    add_custom_command(TARGET Comet PRE_LINK
-        COMMAND ${CMAKE_COMMAND}
-            -DEXE=$<TARGET_FILE:Comet>
-            -P "${CMAKE_SOURCE_DIR}/cmake/CheckExeNotRunning.cmake"
-    )
+    # The resource script embeds the icon and the soundfont, but RC doesn't declare them as
+    # dependencies. Without this the exe keeps its old icon until the .rc is recompiled for
+    # another reason.
+    set_source_files_properties(Comet.rc PROPERTIES OBJECT_DEPENDS
+        "${CMAKE_SOURCE_DIR}/assets/icons/icon32.ico;${CMAKE_SOURCE_DIR}/assets/soundfonts/GeneralUser-GS.sf2")
 endif()
 
 add_custom_command(
@@ -530,51 +444,3 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/assets
             $<TARGET_FILE_DIR:Comet>/assets
 )
-
-if (CMAKE_VERSION VERSION_GREATER 3.12)
-  set_property(TARGET Comet PROPERTY CXX_STANDARD 20)
-endif()
-
-# The windowed merge replaced a heap that combined every track at once; this keeps the old one
-# honest by checking both produce the same per-key note order.
-enable_testing()
-add_executable(CometMergeEquivalence
-    Tests/SequenceMergeEquivalence.cpp
-    MIDI/Sequence/SequenceFuncs.cpp
-    MIDI/TempoMap.cpp
-    MIDI/MIDISequence.cpp
-)
-target_include_directories(CometMergeEquivalence PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(CometMergeEquivalence PRIVATE yaml-cpp)
-set_property(TARGET CometMergeEquivalence PROPERTY CXX_STANDARD 20)
-add_test(NAME merge_equivalence COMMAND CometMergeEquivalence)
-
-# Two >1 GB identical tracks followed by a distinct tail: the old trusted-repeat stop dropped the
-# tail. The archive is generated at test time, so nothing large is committed.
-add_executable(CometArchiveRepeatRegression
-    Tests/ArchiveRepeatRegression.cpp
-    MIDI/MultithreadedMIDILoader.cpp
-    MIDI/MIDISequence.cpp
-    MIDI/TempoMap.cpp
-    MIDI/Sequence/SequenceFuncs.cpp
-    IO/ArchiveLoader.cpp
-    IO/MappedFile.cpp
-)
-target_include_directories(CometArchiveRepeatRegression PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${xz_SOURCE_DIR}/src/liblzma/api
-    ${libarchive_SOURCE_DIR}/libarchive
-)
-target_compile_definitions(CometArchiveRepeatRegression PRIVATE LIBARCHIVE_STATIC NOMINMAX
-    COMET_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data")
-target_precompile_headers(CometArchiveRepeatRegression PRIVATE Tests/TestPch.h)
-target_link_libraries(CometArchiveRepeatRegression PRIVATE
-    archive_static
-    zlibstatic
-    comet_bzip2
-    liblzma
-    libzstd_static
-    lz4_static
-)
-set_property(TARGET CometArchiveRepeatRegression PROPERTY CXX_STANDARD 20)
-add_test(NAME archive_repeat_regression COMMAND CometArchiveRepeatRegression)

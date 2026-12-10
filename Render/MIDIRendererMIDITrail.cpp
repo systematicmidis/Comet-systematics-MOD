@@ -1,3 +1,7 @@
+#include "RenderEngine/Shaders.h"
+#include "RenderEngine/Buffers.h"
+#include "GPUImage.h"
+
 #include "MIDIRendererMIDITrail.h"
 #include "App/MIDIApp.h"
 #include "App/MainWindow.h"
@@ -7,41 +11,57 @@
 #include "App/Dialog/DialogMacros.h"
 #include "MIDI/Timer/MIDITimer.h"
 
-const std::array<float, 24> CUBE_VERTICES = {
-	0.0f, 1.0f, 0.0f,
-	1.0f, 1.0f, 0.0f,
-	1.0f, 0.0f, 0.0f,
-	0.0f, 0.0f, 0.0f,
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
-	0.0f, 1.0f, 1.0f,
-	1.0f, 1.0f, 1.0f,
-	1.0f, 0.0f, 1.0f,
-	0.0f, 0.0f, 1.0f,
-};
+#include "Config/ConfigUtils.h"
+#include "App/UI/Layout/ForumLayout.h"
 
-const std::array<unsigned int, 36> CUBE_INDICES = {
-	// top
-	0, 4, 1,
-	1, 4, 5,
-	// bottom
-	3, 2, 7,
-	2, 6, 7,
-	// front
-	0, 1, 3,
-	1, 2, 3,
-	// back
-	5, 4, 7,
-	7, 6, 5,
-	// left
-	0, 3, 4,
-	3, 7, 4,
-	// right
-	1, 5, 2,
-	2, 5, 6,
-};
+namespace
+{
+	using namespace Config;
+	using namespace Comet::UI::Layout;
 
-// will be shared between white and black key shaders, as they are similar
-static const char* keyShaderVert = R"(#version 330 core
+	static const float keyPosDiff[12] = {
+		0.6F, 0.4F, 0.8F, 0.2F, 1.0F, 0.6F, 0.4F, 0.675F, 0.325F, 0.8F, 0.2F, 1.0F
+	};
+
+	const std::array<float, 24> CUBE_VERTICES = {
+		0.0f, 1.0f, 0.0f,
+		1.0f, 1.0f, 0.0f,
+		1.0f, 0.0f, 0.0f,
+		0.0f, 0.0f, 0.0f,
+
+		0.0f, 1.0f, 1.0f,
+		1.0f, 1.0f, 1.0f,
+		1.0f, 0.0f, 1.0f,
+		0.0f, 0.0f, 1.0f,
+	};
+
+	const std::array<unsigned int, 36> CUBE_INDICES = {
+		// top
+		0, 4, 1,
+		1, 4, 5,
+		// bottom
+		3, 2, 7,
+		2, 6, 7,
+		// front
+		0, 1, 3,
+		1, 2, 3,
+		// back
+		5, 4, 7,
+		7, 6, 5,
+		// left
+		0, 3, 4,
+		3, 7, 4,
+		// right
+		1, 5, 2,
+		2, 5, 6,
+	};
+
+#pragma region Shaders
+	static const char* keyShaderVert = R"(#version 330 core
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in float kColorFac;
 
@@ -69,7 +89,7 @@ void main()
 	colorFac = kColorFac;
 })";
 
-static const char* keyShaderFrag = R"(#version 330 core
+	static const char* keyShaderFrag = R"(#version 330 core
 in float colorFac;
 
 uniform uint meta;
@@ -92,7 +112,7 @@ void main()
 	fragColor = vec4(finalColor * colorFac, 1.0);
 })";
 
-static const char* noteShaderVert = R"(#version 330 core
+	static const char* noteShaderVert = R"(#version 330 core
 layout (location = 0) in vec3 aPos;
 
 layout (location = 1) in float nLeft;
@@ -128,7 +148,7 @@ void main()
 	noteY = aPos.z;
 })";
 
-static const char* noteShaderFrag = R"(#version 330 core
+	static const char* noteShaderFrag = R"(#version 330 core
 flat in uint meta;
 
 in vec3 fragPos;
@@ -154,7 +174,7 @@ void main()
 	fragColor = vec4(finalColor, mix(1.0, 1.0 - noteY, noteTransparency));
 })";
 
-static const char* separatorLineVert = R"(#version 330 core
+	static const char* separatorLineVert = R"(#version 330 core
 
 layout (location = 0) in vec3 aPos;
 
@@ -167,7 +187,7 @@ void main()
 	gl_Position = projection * view * model * vec4(aPos, 1.0);
 })";
 
-static const char* separatorLineFrag = R"(#version 330 core
+	static const char* separatorLineFrag = R"(#version 330 core
 
 out vec4 fragColor;
 
@@ -178,7 +198,7 @@ void main()
 	fragColor = vec4(vec3(1.0), 1.0 - lineTransparency);
 })";
 
-static const char* measureLineVert = R"(#version 330 core
+	static const char* measureLineVert = R"(#version 330 core
 layout (location = 0) in float aPos;
 layout (location = 1) in float aTime;
 
@@ -194,7 +214,7 @@ void main()
 	gl_Position = projection * view * model * vec4(aPos, 0.003, z, 1.0);
 })";
 
-static const char* auraVert = R"(#version 330 core
+	static const char* auraVert = R"(#version 330 core
 layout (location = 0) in vec2 aPos;
 layout (location = 1) in float size;
 layout (location = 2) in float pos;
@@ -218,7 +238,7 @@ void main()
 	meta = aMeta;
 })";
 
-static const char* auraFrag = R"(#version 330 core
+	static const char* auraFrag = R"(#version 330 core
 
 flat in uint meta;
 in vec2 uv;
@@ -239,6 +259,11 @@ void main()
 
 	fragColor = out_;
 })";
+#pragma endregion
+}
+
+MIDIRendererMIDITrail::MIDIRendererMIDITrail(MIDIApp* app) : AbstractMIDIRenderer(app) {}
+MIDIRendererMIDITrail::~MIDIRendererMIDITrail() = default;
 
 void MIDIRendererMIDITrail::Initialize()
 {
@@ -304,22 +329,16 @@ void MIDIRendererMIDITrail::Initialize()
 		blackKeyVAO->SetFloatAttribute(0, 3, sizeof(float) * 3, 0);
 	}
 
-	std::vector<uint8_t> blackIDs;
-	std::vector<uint8_t> whiteIDs;
+	size_t numBlack = 0;
 	for (int key = 0; key < MIDI_KEYS; key++)
 	{
-		bool black = KEY_IS_BLACK(key);
-		if (black) blackIDs.push_back(key);
-		else whiteIDs.push_back(key);
+		bool black = blackArr[key];
+		if (black) numBlack++;
 		keyMetas[key].MarkBlack(black);
 	}
 
-	numWhiteKeys = whiteIDs.size();
-	numBlackKeys = blackIDs.size();
-
-	int i = 0;
-	for (auto& white : whiteIDs) kbIDs[i++] = white;
-	for (auto& black : blackIDs) kbIDs[i++] = black;
+	numWhiteKeys = MIDI_KEYS - numBlack;
+	numBlackKeys = numBlack;
 
 	// white key and black key models
 	float whitekeylen = 5.0f;
@@ -485,8 +504,8 @@ void MIDIRendererMIDITrail::Initialize()
 			11 * 12 + 3, 11 * 12 + 6,
 		};
 
-		std::array<int, 52> indices{};
-		for (int i = 0; i < 52; i++)
+		std::vector<int> indices(numWhiteKeys);
+		for (int i = 0; i < numWhiteKeys; i++)
 		{
 			indices[i] = i;
 		}
@@ -654,8 +673,8 @@ void MIDIRendererMIDITrail::Initialize()
 			}
 		}
 
-		std::array<int, 32> indices{};
-		for (int i = 0; i < 32; i++)
+		std::vector<int> indices(numBlackKeys);
+		for (int i = 0; i < numBlackKeys; i++)
 		{
 			indices[i] = i;
 		}
@@ -785,19 +804,19 @@ void MIDIRendererMIDITrail::CalcKeyPosAndWidth()
 	int keyFirst = config->render.GetKeyFirst();
 	int keyLast = config->render.GetKeyLast();
 
-	float rawPos[MIDI_KEYS];
-	float rawWidth[MIDI_KEYS];
+	float rawPos[RENDER_MIDI_KEYS];
+	float rawWidth[RENDER_MIDI_KEYS];
 	float pos = 0.0f;
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 	{
 		rawPos[i] = pos;
 		pos += keyPosDiff[i % 12];
 	}
 
 	int lastIdxWhiteUnit = -1;
-	for (int j = 0; j < MIDI_KEYS; j++)
+	for (int j = 0; j < RENDER_MIDI_KEYS; j++)
 	{
-		if (KEY_IS_BLACK(j))
+		if (blackArr[j])
 		{
 			rawWidth[j] = 75.0f / 115.0f; // black key width relative to a white key step
 		}
@@ -824,13 +843,13 @@ void MIDIRendererMIDITrail::CalcKeyPosAndWidth()
 	float noteWidthBlack = noteWidth * (75.0f / 115.0f);
 
 	float firstKeyPos = rawPos[keyFirst] * noteWidth;
-	for (int i = 0; i < MIDI_KEYS; i++)
+	for (int i = 0; i < RENDER_MIDI_KEYS; i++)
 		keyPos[i] = (rawPos[i] * noteWidth - firstKeyPos) / (float)width;
 
 	int lastIdxWhite = -1;
-	for (int j = 0; j < MIDI_KEYS; j++)
+	for (int j = 0; j < RENDER_MIDI_KEYS; j++)
 	{
-		if (KEY_IS_BLACK(j))
+		if (blackArr[j])
 			keyWidth[j] = noteWidthBlack / (float)width;
 		else
 		{
@@ -857,7 +876,7 @@ void MIDIRendererMIDITrail::CalcKeyPosAndWidth()
 	separatorVerts.emplace_back(1.0f, -0.004f, -10.0f);
 }
 
-void MIDIRendererMIDITrail::LoadSequence(std::shared_ptr<MIDISequence> sequence)
+void MIDIRendererMIDITrail::LoadSequence(MIDISequence* sequence)
 {
 	if (seq != sequence) AbstractMIDIRenderer::UnloadSequence();
 	AbstractMIDIRenderer::LoadSequence(sequence);
@@ -871,25 +890,6 @@ void MIDIRendererMIDITrail::LoadSequence(std::shared_ptr<MIDISequence> sequence)
 
 	for (auto& id : endRenderIDs)
 		id = 0;
-
-	auraData.fill(AuraData{});
-
-	// The sequence can arrive after the saved settings, so make the shader and the separator
-	// geometry match them now instead of waiting for the user to touch the checkbox.
-	ApplyNoteRenderingState();
-}
-
-void MIDIRendererMIDITrail::ApplyNoteRenderingState()
-{
-	if (notesProgram)
-	{
-		ShaderBind shaderBind(*notesProgram);
-		notesProgram->SetInt("eatNotes", settings.eatNotes ? 1 : 0);
-	}
-
-	if (separatorVBO)
-		UpdateSeparatorLines(settings.frontRenderCutoff,
-			settings.eatNotes ? 0.0f : settings.backRenderCutoff);
 }
 
 // highly requested, but here you lads go!
@@ -1053,72 +1053,58 @@ void MIDIRendererMIDITrail::RenderSettings()
 	{
 		if (ImGui::BeginTabItem("Rendering"))
 		{
-			SECTION_HEADER("Note appearance");
-			BEGIN_SECTION("##noteAppearance")
-			{
-				SETUP_SECTION;
-
-				SECTION_ENTRY(SECTION_LABEL("3D notes"),
-					{
-						ImGui::Checkbox("##3dNotes", &settings.notes3D);
-					});
-
-				SECTION_ENTRY(SECTION_LABEL("Eat notes"),
-					{
-						if (ImGui::Checkbox("##eatNotes", &settings.eatNotes))
-							ApplyNoteRenderingState();
-					});
-
-				SECTION_ENTRY(SECTION_LABEL("Transparency"),
-					{
-						float noteTransparency = settings.noteTransparency;
-						if (ImGui::SliderFloat("##noteTransparency", &noteTransparency, 0.0f, 1.0f))
-						{
-							settings.noteTransparency = std::clamp(noteTransparency, 0.0f, 1.0f);
-						}
-					});
-
-				END_SECTION;
-			}
-
 			bool updateSeparatorLines = false;
 
-			SECTION_HEADER("Rendering");
-			BEGIN_SECTION("##renderingSection")
 			{
-				SETUP_SECTION;
+				ForumLayout layout("##trailRendering");
 
-				SECTION_ENTRY(SECTION_LABEL("Front render cutoff"),
+				layout.AddHeader("Note appearance");
+
+				layout.AddField("##3dNotes", "3D notes",
+					[&]()
 					{
-						float frontRenderCutuff = settings.frontRenderCutoff;
-						if (ImGui::SliderFloat("##frontRenderCutoff", &frontRenderCutuff, 1.0f, 40.0f))
+						ImGui::Checkbox("", &settings.notes3D);
+					});
+
+				layout.AddField("##eatNotes", "Eat notes",
+					[&]()
+					{
+						if (ImGui::Checkbox("", &settings.eatNotes))
 						{
-							settings.frontRenderCutoff = std::clamp(frontRenderCutuff, 1.0f, 40.0f);
-							updateSeparatorLines = true;
+							if (settings.eatNotes)
+								UpdateSeparatorLines(settings.frontRenderCutoff, 0);
+							else
+								UpdateSeparatorLines(settings.frontRenderCutoff, settings.backRenderCutoff);
+
+							{
+								ShaderBind shaderBind(*notesProgram);
+								notesProgram->SetInt("eatNotes", settings.eatNotes ? 1 : 0);
+							}
 						}
 					});
 
-				SECTION_ENTRY(SECTION_LABEL("Back render cutoff"),
-					{
-						float backRenderCutoff = settings.backRenderCutoff;
-						if (ImGui::SliderFloat("##backRenderCutoff", &backRenderCutoff, 0.0f, 20.0f))
-						{
-							settings.backRenderCutoff = std::clamp(backRenderCutoff, 0.0f, 20.0f);
-							for (auto& id : startRenderIDs)
-							{
-								id = 0;
-							}
+				SliderFloatField(layout, "##noteTransparency", "Transparency", nullptr,
+					settings.noteTransparency, 0.0f, 1.0f);
 
-							for (auto& id : endRenderIDs)
-							{
-								id = 0;
-							}
+				layout.AddHeader("Rendering");
 
-							updateSeparatorLines = true;
-						}
-					});
+				if (SliderFloatField(layout, "##frontRenderCutoff", "Front render cutoff", nullptr,
+					settings.frontRenderCutoff, 1.0f, 40.0f))
+				{
+					updateSeparatorLines = true;
+				}
 
-				END_SECTION;
+				if (SliderFloatField(layout, "##backRenderCutoff", "Back render cutoff", nullptr,
+					settings.backRenderCutoff, 0.0f, 20.0f))
+				{
+					for (auto& id : startRenderIDs)
+						id = 0;
+
+					for (auto& id : endRenderIDs)
+						id = 0;
+
+					updateSeparatorLines = true;
+				}
 			}
 
 			if (updateSeparatorLines)
@@ -1128,99 +1114,86 @@ void MIDIRendererMIDITrail::RenderSettings()
 
 			ImGui::EndTabItem();
 		}
+
 		if (ImGui::BeginTabItem("Keyboard"))
 		{
-			BEGIN_SECTION("##keyboardSec")
 			{
-				SETUP_SECTION;
-				SECTION_ENTRY(SECTION_LABEL("Show keyboard"),
+				ForumLayout layout("##keyboardSec");
+
+				layout.AddField("##showKeyboard", "Show keyboard",
+					[&]()
 					{
-						ImGui::Checkbox("##showKeyboard", &settings.showKeyboard);
+						ImGui::Checkbox("", &settings.showKeyboard);
 					});
-				END_SECTION;
 			}
 
 			ImGui::EndTabItem();
 		}
+
 		if (ImGui::BeginTabItem("Camera"))
 		{
-			BEGIN_SECTION("##cameraSec")
 			{
-				SETUP_SECTION;
+				ForumLayout layout("##cameraSec");
 
-				SECTION_ENTRY(SECTION_LABEL("Position"),
+				layout.AddField("##cameraPos", "Position",
+					[&]()
 					{
-						ImGui::DragFloat3("##cameraPos", glm::value_ptr(settings.cameraPos), 0.1f);
-					});
-				SECTION_ENTRY(SECTION_LABEL("Rotation"),
-					{
-						ImGui::DragFloat3("##cameraRot", glm::value_ptr(settings.cameraRotation), 0.1f);
-					});
-				SECTION_ENTRY(SECTION_LABEL("FOV"),
-					{
-						float cameraFOV = settings.cameraFOV;
-						if (ImGui::SliderFloat("##cameraFOV", &cameraFOV, 1.0f, 120.0f))
-						{
-							settings.cameraFOV = std::clamp(cameraFOV, 1.0f, 120.0f);
-						}
+						ImGui::DragFloat3("", glm::value_ptr(settings.cameraPos), 0.1f);
 					});
 
-				END_SECTION;
+				layout.AddField("##cameraRot", "Rotation",
+					[&]()
+					{
+						ImGui::DragFloat3("", glm::value_ptr(settings.cameraRotation), 0.1f);
+					});
+
+				SliderFloatField(layout, "##cameraFOV", "FOV", nullptr,
+					settings.cameraFOV, 1.0f, 120.0f);
 			}
 
 			ImGui::EndTabItem();
 		}
+
 		if (ImGui::BeginTabItem("Measure Lines & Borders"))
 		{
-			BEGIN_SECTION("##measureLines")
 			{
-				SETUP_SECTION;
+				ForumLayout layout("##measureLines");
 
-				SECTION_ENTRY(SECTION_LABEL("Show measure lines"),
+				layout.AddField("##showMeasureLines", "Show measure lines",
+					[&]()
 					{
-						ImGui::Checkbox("##showMeasureLines", &settings.showMeasureLines);
+						ImGui::Checkbox("", &settings.showMeasureLines);
 					});
 
-				SECTION_ENTRY(SECTION_LABEL("Show outer borders"),
+				layout.AddField("##showBorders", "Show outer borders",
+					[&]()
 					{
-						ImGui::Checkbox("##showBorders", &settings.showOuterBorders);
+						ImGui::Checkbox("", &settings.showOuterBorders);
 					});
 
-				SECTION_ENTRY(SECTION_LABEL("Line transparency"),
-					{
-						float lineTransparency = settings.lineTransparency;
-						if (ImGui::SliderFloat("##lineTransparency", &lineTransparency, 0.0f, 1.0f))
-						{
-							settings.lineTransparency = std::clamp(lineTransparency, 0.0f, 1.0f);
-						}
-					});
-
-				END_SECTION;
+				SliderFloatField(layout, "##lineTransparency", "Line transparency", nullptr,
+					settings.lineTransparency, 0.0f, 1.0f);
 			}
 
 			ImGui::EndTabItem();
 		}
+
 		if (ImGui::BeginTabItem("Aura"))
 		{
-			BEGIN_SECTION("##aura")
 			{
-				SETUP_SECTION;
+				ForumLayout layout("##aura");
 
-				SECTION_ENTRY(SECTION_LABEL("Show aura"), 
+				layout.AddField("##showAura", "Show aura",
+					[&]()
 					{
-						ImGui::Checkbox("##showAura", &settings.showAura);
+						ImGui::Checkbox("", &settings.showAura);
 					});
 
-				SECTION_ENTRY(SECTION_LABEL("Aura size"),
-					{
-						float auraSize = settings.auraSize;
-						if (ImGui::SliderFloat("##auraSize", &auraSize, 0.03f, 0.08f))
-						{
-							settings.auraSize = std::clamp(auraSize, 0.03f, 0.08f);
-						}
-					});
+				SliderFloatField(layout, "##auraSize", "Aura size", nullptr,
+					settings.auraSize, 0.03f, 0.08f);
 
-				SECTION_ENTRY(SECTION_LABEL("Aura texture"),
+				layout.AddField("##auraTexture", "Aura texture",
+					[&]()
 					{
 						std::filesystem::path path = settings.auraTexture;
 						Utils::AddFilePickerField("##auraTexture", path, "png,jpg,jpeg");
@@ -1231,12 +1204,11 @@ void MIDIRendererMIDITrail::RenderSettings()
 							LoadAuraTexture();
 						}
 					});
-
-				END_SECTION;
 			}
 
 			ImGui::EndTabItem();
 		}
+
 		ImGui::EndTabBar();
 	}
 	AbstractMIDIRenderer::RenderSettings();
@@ -1322,7 +1294,7 @@ void MIDIRendererMIDITrail::RenderKeyboard()
 	{
 		auto& kbData = keyboardData[i];
 
-		if (KEY_IS_BLACK(i))
+		if (blackArr[i])
 		{
 			ShaderBind blackKeyBind(*blackKeyProgram);
 
@@ -1415,277 +1387,12 @@ void MIDIRendererMIDITrail::RenderKeyboard()
 		keyMetas[i].MarkPressed(false);
 }
 
-void MIDIRendererMIDITrail::RenderNotesPacked()
-{
-	auto* renderView = app->GetRenderView();
-	if (!renderView) return;
-
-	size_t notesToRender = 0;
-	double playbackSeconds = app->GetTimer()->Elapsed();
-
-	TempoMap* tempoMap = seq->GetTempoMap();
-	long time = tempoMap->SecsToTicksFromMap(seq->resolution, playbackSeconds);
-	double bpm = tempoMap->GetBPMAtTick(time);
-
-	noteCounterInfo->tick = time >= 0 ? time : 0;
-	noteCounterInfo->timeSeconds = playbackSeconds;
-	noteCounterInfo->bpm = bpm;
-
-	ShaderBind shaderBind(*notesProgram);
-	VertexArrayBind notesVAOBind(*notesVAO);
-	BufferBind notesIBOBind(*notesIBO);
-	BufferBind notesVBOBind(*notesVBO);
-	BufferBind notesEBOBind(*notesEBO);
-
-	notesProgram->SetFloat("kbHeight", keyboardHeight);
-	notesProgram->SetMat4("model", model);
-	notesProgram->SetMat4("view", view);
-	notesProgram->SetMat4("projection", projection);
-	notesProgram->SetFloat("noteTransparency", settings.noteTransparency);
-
-	size_t noteID = 0;
-	size_t notesPassed = 0;
-	size_t polyphony = 0;
-	size_t batchCount = 0;
-
-	const double accTime = isTimeBased ? playbackSeconds : time;
-	const double viewRegion = isTimeBased ? (double)renderView->viewTicks / 1000 : (double)renderView->viewTicks;
-	const double invViewRegion = 1.0 / viewRegion;
-	const double invTimeMultiplier = 1.0 / (double)TIME_BASED_MULTIPLIER;
-
-	double backCutoffTime = settings.eatNotes ? accTime : (isTimeBased
-		? accTime - (viewRegion * settings.backRenderCutoff)
-		: accTime - (renderView->viewTicks * settings.backRenderCutoff));
-	double frontCutoffTime = isTimeBased ?
-		playbackSeconds + viewRegion * settings.frontRenderCutoff :
-		time + renderView->viewTicks * settings.frontRenderCutoff;
-
-	// The back-cull line is where note bodies stop being drawn. Notes that started before it can
-	// still have a tail inside the window, but only a handful of them do, so they are found through
-	// the seek index's per-span maximum end tick. Scanning one global "longest note" back from the
-	// line made a single long note rescan the whole file on every frame.
-	const long cullTick = std::max(0L, (long)std::llround(backCutoffTime));
-	long frontTick = isTimeBased
-		? (long)std::llround(frontCutoffTime * TIME_BASED_MULTIPLIER)
-		: (long)std::llround(frontCutoffTime);
-	frontTick = std::max(frontTick, cullTick);
-
-	MIDIPlayerConfig* config = app->GetConfig();
-	int keyFirst = config->render.GetKeyFirst();
-	int keyLast = config->render.GetKeyLast();
-
-	const SparseSeekIndex& seekIndex = seq->GetSparseSeekIndex();
-
-	auraStacks.fill(0);
-	auraPulses.fill(0.0f);
-	auraMetas.fill(0);
-
-	for (size_t trackIdx = 0; trackIdx < seq->trackNotes.size(); ++trackIdx)
-	{
-		const NoteSequence& notes = seq->trackNotes[trackIdx];
-		if (notes.Empty()) continue;
-
-		if (!seekIndex.Empty() && !seekIndex.Overlaps(trackIdx, (uint32_t)cullTick, (uint32_t)frontTick))
-		{
-			// A track entirely behind the scan window contributes all of its notes to the played
-			// counter. A track that starts beyond the front contributes none.
-			if (seekIndex.LastTick(trackIdx) < (uint32_t)cullTick)
-				notesPassed += notes.Size();
-			continue;
-		}
-		uint32_t auraWeight = trackIdx < seq->trackCopies.size()
-			? std::max<uint32_t>(1, seq->trackCopies[trackIdx]) : 1;
-		if (trackIdx < seq->trackNoteWeights.size())
-			auraWeight = (uint32_t)std::min<uint64_t>((uint64_t)auraWeight * seq->trackNoteWeights[trackIdx], UINT32_MAX);
-
-		const size_t noteBegin = seekIndex.Empty()
-			? (size_t)(std::lower_bound(notes.tick.begin(), notes.tick.end(), cullTick) - notes.tick.begin())
-			: seekIndex.LowerBound(trackIdx, (uint32_t)cullTick, seq->trackNotes);
-		const size_t noteEnd = (size_t)(std::upper_bound(
-			notes.tick.begin() + noteBegin, notes.tick.end(), frontTick) - notes.tick.begin());
-		notesPassed += noteBegin;
-
-		bool haveLast = false;
-		uint32_t lastTick = 0;
-		uint32_t lastGate = 0;
-		uint32_t lastNote = 0;
-		uint8_t lastChannel = 0;
-		uint16_t lastTrack = 0;
-
-		// `fromTail` marks a note that started before the cull line. noteBegin already counted it,
-		// so it must not move the played/polyphony counters again.
-		auto emitNote = [&](size_t i, bool fromTail)
-		{
-			uint32_t nTick = notes.tick[i];
-			uint32_t nGate = notes.gate[i];
-			uint8_t nNote = notes.GetKey(i);
-			uint16_t nTrack = notes.GetTrack(i);
-			uint8_t nChannel = notes.GetChannel(i);
-
-			double noteStart = isTimeBased ? (double)nTick * invTimeMultiplier : (double)nTick;
-			double noteEndTime = isTimeBased
-				? (double)(nTick + nGate) * invTimeMultiplier
-				: (double)(nTick + nGate);
-
-			if (noteStart > frontCutoffTime) return;
-
-			if (noteEndTime <= backCutoffTime)
-			{
-				if (!fromTail) notesPassed++;
-				return;
-			}
-
-			bool isNoteActive = noteStart <= accTime && noteEndTime >= accTime;
-			if (isNoteActive)
-			{
-				keyMetas[nNote].MarkPressed(true);
-				keyMetas[nNote].color = colors.GetColor(nTrack, nChannel);
-
-				if (!fromTail) notesPassed++;
-				polyphony++;
-
-				constexpr double AURA_PULSE_SECONDS = 0.25;
-				double noteStartSecs = isTimeBased ? noteStart : tempoMap->TicksToSecsFromMap(seq->resolution, nTick);
-				double ageSeconds = playbackSeconds - noteStartSecs;
-				double factor2 = 0.0;
-				if (ageSeconds >= 0.0 && ageSeconds < AURA_PULSE_SECONDS)
-				{
-					double framesSinceStart = ageSeconds / (1.0 / 60.0);
-					factor2 = std::pow(std::max(10.0 - framesSinceStart, 0.0), 2.0) / 600;
-				}
-				if (nNote < MIDI_KEYS)
-				{
-					auraStacks[nNote] += auraWeight;
-					auraPulses[nNote] = std::max(auraPulses[nNote], (float)factor2);
-					auraMetas[nNote] = keyMetas[nNote].GetMeta();
-				}
-			}
-			else if (!fromTail && noteEndTime <= accTime)
-			{
-				notesPassed++;
-			}
-
-			if (haveLast &&
-				nTick == lastTick &&
-				nNote == lastNote &&
-				nChannel == lastChannel &&
-				nTrack == lastTrack &&
-				nGate == lastGate)
-			{
-				return;
-			}
-
-			haveLast = true;
-			lastTick = nTick;
-			lastNote = nNote;
-			lastChannel = nChannel;
-			lastTrack = nTrack;
-			lastGate = nGate;
-
-			if (nNote < keyFirst || nNote > keyLast) return;
-
-			bool isBlack = KEY_IS_BLACK(nNote);
-			renderNotes[noteID++] = RenderNote(
-				keyPos[nNote],
-				keyPos[nNote] + keyWidth[nNote],
-				(float)((noteStart - accTime) * invViewRegion),
-				(float)((noteEndTime - accTime) * invViewRegion),
-				colors.GetColor(nTrack, nChannel) | (isBlack << 24) | (isNoteActive << 25)
-			);
-
-			if (noteID >= NOTE_BUFFER_SIZE)
-			{
-				UploadNoteBuffer(NOTE_BUFFER_SIZE);
-				batchCount++;
-				if (batchCount >= NOTES_MAX_BATCHES)
-				{
-					glFlush();
-					batchCount = 0;
-				}
-				noteID = 0;
-			}
-
-			notesToRender++;
-		};
-
-		// Tails: notes behind the cull line that still reach into the window. Only spans whose
-		// maximum end tick crosses the line can hold one, so this is a few span checks per track.
-		if (!seekIndex.Empty() && noteBegin > 0)
-		{
-			const SparseSeekIndex::TrackInfo* trackInfo = seekIndex.Info(trackIdx);
-			if (trackInfo != nullptr && !trackInfo->spanMaxEnd.empty()
-				&& trackInfo->spanPrefixMax.back() > (uint32_t)cullTick)
-			{
-				const size_t lastSpan = std::min(trackInfo->spanMaxEnd.size(),
-					(noteBegin + SparseSeekIndex::SPAN_NOTES - 1) / SparseSeekIndex::SPAN_NOTES);
-				for (size_t span = seekIndex.FirstSpanEndingAfter(trackIdx, (uint32_t)cullTick);
-					span < lastSpan; ++span)
-				{
-					if (trackInfo->spanMaxEnd[span] <= (uint32_t)cullTick) continue;
-
-					const size_t spanBegin = span * SparseSeekIndex::SPAN_NOTES;
-					const size_t spanEnd = std::min(noteBegin, spanBegin + SparseSeekIndex::SPAN_NOTES);
-					for (size_t i = spanBegin; i < spanEnd; ++i)
-					{
-						if (notes.tick[i] + notes.gate[i] <= (uint32_t)cullTick) continue;
-						emitNote(i, true);
-					}
-				}
-			}
-		}
-
-		for (size_t i = noteBegin; i < noteEnd; ++i)
-			emitNote(i, false);
-	}
-
-	CommitAuras(keyFirst, keyLast);
-
-	if (noteID != 0)
-	{
-		UploadNoteBuffer(noteID);
-		batchCount++;
-	}
-
-	noteCounterInfo->notesPassed = static_cast<uint64_t>(notesPassed);
-	noteCounterInfo->polyphony = static_cast<uint64_t>(polyphony);
-
-	if (!noteCounterInfo->npsHistory.empty() && playbackSeconds < noteCounterInfo->npsHistory.back().timeSeconds)
-	{
-		noteCounterInfo->npsHistory.clear();
-	}
-
-	noteCounterInfo->npsHistory.push_back({ playbackSeconds, static_cast<uint64_t>(notesPassed) });
-	while (!noteCounterInfo->npsHistory.empty() &&
-		(playbackSeconds - noteCounterInfo->npsHistory.front().timeSeconds) > 1.0)
-	{
-		noteCounterInfo->npsHistory.pop_front();
-	}
-
-	if (!noteCounterInfo->npsHistory.empty())
-	{
-		uint64_t notesOneSecondAgo = noteCounterInfo->npsHistory.front().totalNotes;
-		uint64_t currentNotes = static_cast<uint64_t>(notesPassed);
-		noteCounterInfo->notesPerSecond.value = currentNotes >= notesOneSecondAgo
-			? currentNotes - notesOneSecondAgo : 0;
-	}
-	else
-	{
-		noteCounterInfo->notesPerSecond = 0;
-	}
-
-	lastTime = time;
-}
-
 void MIDIRendererMIDITrail::RenderNotes()
 {
 	if (!seq) return;
-	if (!seq->trackNotes.empty())
-	{
-		RenderNotesPacked();
-		return;
-	}
-
-	std::vector<NoteSequence>& notes = seq->mergedNotes;
+	// REFACTOR: MIDISequence::mergedNotes is a std::array (one bucket per key),
+	// not a std::vector, so the element type is deduced instead of hard-coded.
+	auto& notes = seq->mergedNotes;
 	if (notes.empty()) return;
 	auto* renderView = app->GetRenderView();
 	if (!renderView) return;
@@ -1696,7 +1403,6 @@ void MIDIRendererMIDITrail::RenderNotes()
 	TempoMap* tempoMap = seq->GetTempoMap();
 	long time = tempoMap->SecsToTicksFromMap(seq->resolution, playbackSeconds);
 	double bpm = tempoMap->GetBPMAtTick(time);
-
 	noteCounterInfo->tick = time >= 0 ? time : 0;
 	noteCounterInfo->timeSeconds = playbackSeconds;
 	noteCounterInfo->bpm = bpm;
@@ -1712,6 +1418,10 @@ void MIDIRendererMIDITrail::RenderNotes()
 	notesProgram->SetMat4("view", view);
 	notesProgram->SetMat4("projection", projection);
 	notesProgram->SetFloat("noteTransparency", settings.noteTransparency);
+	// The shader default is off, so a newly opened MIDI would otherwise keep its note
+	// tails behind the keyboard until the Eat notes checkbox was toggled. The checkbox
+	// updates this uniform, but loading a sequence does not.
+	notesProgram->SetInt("eatNotes", settings.eatNotes ? 1 : 0);
 
 	size_t noteID = 0;
 	size_t notesPassed = 0;
@@ -1730,10 +1440,6 @@ void MIDIRendererMIDITrail::RenderNotes()
 	MIDIPlayerConfig* config = app->GetConfig();
 	int keyFirst = config->render.GetKeyFirst();
 	int keyLast = config->render.GetKeyLast();
-
-	auraStacks.fill(0);
-	auraPulses.fill(0.0f);
-	auraMetas.fill(0);
 
 	for (uint8_t id : kbIDs)
 	{
@@ -1837,39 +1543,23 @@ void MIDIRendererMIDITrail::RenderNotes()
 				polyphony++;
 
 				double tempoFrameStep = 1.0 / 60.0;
+				double maxAuraLen = 0.5;
 
 				double noteStartSecs = isTimeBased ? noteStart : tempoMap->TicksToSecsFromMap(seq->resolution, nTick);
 
-				// One ring per key; repeated/stacked notes increase its weight instead of drawing
-				// a separate aura for every copy. The packed path counts track copies too, so a
-				// compressed file keeps the same stack as its decoded form.
-				constexpr double AURA_PULSE_SECONDS = 0.25;
-				const double ageSeconds = playbackSeconds - noteStartSecs;
-				double factor2 = 0.0;
-				if (ageSeconds >= 0.0 && ageSeconds < AURA_PULSE_SECONDS)
-				{
-					double framesSinceStart = ageSeconds / tempoFrameStep;
-					factor2 = std::pow(std::max(10.0 - framesSinceStart, 0.0), 2.0) / 600;
-				}
+				double factor = 0.0;
+				double framesSinceStart = (playbackSeconds - noteStartSecs) / tempoFrameStep;
+				double factor2 = std::pow(std::max(10.0 - framesSinceStart, 0.0), 2.0) / 600;
 
-				uint32_t auraWeight = 1;
-				if (nTrack < seq->noteTrackStoredIndex.size())
-				{
-					const int stored = seq->noteTrackStoredIndex[nTrack];
-					if (stored >= 0 && stored < (int)seq->trackCopies.size())
-					{
-						auraWeight = std::max<uint32_t>(1, seq->trackCopies[stored]);
-						if (stored < (int)seq->trackNoteWeights.size())
-							auraWeight = (uint32_t)std::min<uint64_t>(
-								(uint64_t)auraWeight * seq->trackNoteWeights[stored], UINT32_MAX);
-					}
-				}
+				factor = 0.5;
 
-				if (id < MIDI_KEYS)
+				float size = static_cast<float>(factor + factor2);
+
+				if (auraData[id].size < size && (id >= keyFirst && id <= keyLast))
 				{
-					auraStacks[id] += auraWeight;
-					auraPulses[id] = std::max(auraPulses[id], (float)factor2);
-					auraMetas[id] = keyMetas[id].GetMeta();
+					auraData[id].size = size;
+					auraData[id].meta = keyMetas[id].GetMeta();
+					auraData[id].active = true;
 				}
 			}
 			
@@ -1915,8 +1605,6 @@ void MIDIRendererMIDITrail::RenderNotes()
 			notesToRender++;
 		}
 	}
-
-	CommitAuras(keyFirst, keyLast);
 
 	if (noteID != 0)
 	{
@@ -2136,31 +1824,6 @@ void MIDIRendererMIDITrail::RenderMeasureLines()
 	}
 }
 
-void MIDIRendererMIDITrail::CommitAuras(int keyFirst, int keyLast)
-{
-	const float compressedScale = seq
-		? std::clamp(seq->compressedStackScale, 1.0f, 16.0f)
-		: 1.0f;
-
-	for (int i = 0; i < MIDI_KEYS; i++)
-	{
-		if (auraStacks[i] == 0) continue;
-
-		// A stack contributes logarithmically so a layered black-MIDI chord grows the ring
-		// noticeably without turning the keyboard into one giant glow.
-		const double weightedStack = (double)auraStacks[i] * (double)compressedScale;
-		const float stackBoost = (float)std::min(0.35, 0.08 * std::log2(std::max(1.0, weightedStack)));
-		const float size = 0.5f + auraPulses[i] + stackBoost;
-
-		if (i >= keyFirst && i <= keyLast && auraData[i].size < size)
-		{
-			auraData[i].size = size;
-			auraData[i].meta = auraMetas[i];
-			auraData[i].active = true;
-		}
-	}
-}
-
 void MIDIRendererMIDITrail::RenderAuras()
 {
 	if (!auraProgram || !auraVAO) return;
@@ -2173,8 +1836,7 @@ void MIDIRendererMIDITrail::RenderAuras()
 		if (!data.active) continue;
 
 		float centerPos = keyPos[i] + (keyWidth[i] * 0.5f);
-		// 0.5 is the held-note base, so the saved aura size is the visible diameter at rest.
-		float visualSize = data.size * settings.auraSize * 2.0f;
+		float visualSize = data.size * settings.auraSize * 1.5f;
 		renderAuras[activeAuras++] = RenderAura(visualSize, centerPos, data.meta);
 	}
 
@@ -2211,17 +1873,11 @@ void MIDIRendererMIDITrail::RenderAuras()
 
 void MIDIRendererMIDITrail::UpdateAuras(double deltaTime)
 {
-	// Let each onset spark fade instead of clearing every frame, which made the aura depend on
-	// whether a note happened to still be held at render time.
-	const float fade = static_cast<float>(std::max(0.0, deltaTime)) * 2.0f;
 	for (int i = 0; i < MIDI_KEYS; i++)
 	{
 		AuraData& data = auraData[i];
-		if (!data.active) continue;
-
-		data.size = std::max(0.0f, data.size - fade);
-		if (data.size <= 0.0f)
-			data.active = false;
+		data.size = 0.0f;
+		data.active = false;
 	}
 }
 
@@ -2266,8 +1922,6 @@ void MIDIRendererMIDITrail::ResetRenderer()
 	{
 		key.MarkPressed(false);
 	}
-
-	auraData.fill(AuraData{});
 }
 
 YAML::Node MIDIRendererMIDITrail::GetSettings()
@@ -2318,18 +1972,18 @@ void MIDIRendererMIDITrail::LoadSettings(const YAML::Node& node)
 		if (rendering["notes"])
 		{
 			auto notes = rendering["notes"];
-			LOAD_VAL(notes, "3d", settings.notes3D);
-			LOAD_VAL(notes, "eat", settings.eatNotes);
-			LOAD_VAL(notes, "transparency", settings.noteTransparency);
+			LoadValue(notes, "3d", settings.notes3D);
+			LoadValue(notes, "eat", settings.eatNotes);
+			LoadValue(notes, "transparency", settings.noteTransparency);
 		}
-		LOAD_VAL(rendering, "frontCutoff", settings.frontRenderCutoff);
-		LOAD_VAL(rendering, "backCutoff", settings.backRenderCutoff);
+		LoadValue(rendering, "frontCutoff", settings.frontRenderCutoff);
+		LoadValue(rendering, "backCutoff", settings.backRenderCutoff);
 	}
 
 	if (node["keyboard"])
 	{
 		auto keyboard = node["keyboard"];
-		LOAD_VAL(keyboard, "enabled", settings.showKeyboard);
+		LoadValue(keyboard, "enabled", settings.showKeyboard);
 	}
 
 	if (node["camera"])
@@ -2343,24 +1997,24 @@ void MIDIRendererMIDITrail::LoadSettings(const YAML::Node& node)
 		{
 			settings.cameraRotation = Utils::NodeToVec3(camera["rotation"]);
 		}
-		LOAD_VAL(camera, "fov", settings.cameraFOV);
+		LoadValue(camera, "fov", settings.cameraFOV);
 	}
 
 	if (node["meassureLinesBorders"])
 	{
 		auto measureLinesBorders = node["meassureLinesBorders"];
-		LOAD_VAL(measureLinesBorders, "measureLinesEnabled", settings.showMeasureLines);
-		LOAD_VAL(measureLinesBorders, "outerBordersEnabled", settings.showOuterBorders);
-		LOAD_VAL(measureLinesBorders, "lineTransparency", settings.lineTransparency);
+		LoadValue(measureLinesBorders, "measureLinesEnabled", settings.showMeasureLines);
+		LoadValue(measureLinesBorders, "outerBordersEnabled", settings.showOuterBorders);
+		LoadValue(measureLinesBorders, "lineTransparency", settings.lineTransparency);
 	}
 
 	if (node["aura"])
 	{
 		auto aura = node["aura"];
-		LOAD_VAL(aura, "enabled", settings.showAura);
-		LOAD_VAL(aura, "size", settings.auraSize);
-		LOAD_VAL(aura, "texture", settings.auraTexture.string());
+		LoadValue(aura, "enabled", settings.showAura);
+		LoadValue(aura, "size", settings.auraSize);
+		std::string auraTexturePath = settings.auraTexture.string();
+		LoadValue(aura, "texture", auraTexturePath);
+		settings.auraTexture = auraTexturePath;
 	}
-
-	ApplyNoteRenderingState();
 }

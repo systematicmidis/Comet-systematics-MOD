@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../Config/MIDIPlayerConfig.h"
-#include "../Render/NoteCounter/CounterChartScan.h"
 #include "VideoRender/RenderSettings.h"
 
 #include <memory>
@@ -10,7 +9,6 @@
 #include <vector>
 #include <cstdint>
 #include <type_traits>
-#include <utility>
 
 class MainWindow;
 class ThemesList;
@@ -20,9 +18,6 @@ class AbstractOverlayRenderer;
 class NavigationBar;
 class NoteCounterInfo;
 class NoteCounterRenderer;
-class BannerRenderer;
-class ScoreOverlay;
-class TrackNoteCounter;
 class BlurredQuadRenderer;
 class ResourcePackList;
 class ColorPaletteList;
@@ -36,6 +31,10 @@ class FFmpegPipe;
 class AbstractMIDILoader;
 class MIDISequence;
 class Localization;
+class TrackNoteCounter;
+class GraphOverlayRenderer;
+class CounterChartScan;
+struct CJCMCGChart;
 
 // Matches Dear ImGui's `enum ImGuiKey : int { ... };` declaration exactly
 // (name, underlying type, non-class enum) so we can use it here without
@@ -43,6 +42,7 @@ class Localization;
 enum ImGuiKey : int;
 
 struct InputState;
+struct KeyNoteIndexData;
 
 class MIDIApp
 {
@@ -58,77 +58,100 @@ public:
 	template <typename T>
 	void SetRenderer();
 
+	template <typename T>
+	void ApplyRenderer();
+
+	void ApplyPendingRenderer();
+	std::function<void()> pendingRenderer;
+
 	bool IsGLReady() const;
 	void LoadResources();
 	void LoadColorPalettes();
-	void LoadMIDI(const char* path, std::string archiveEntry = {});
+	void LoadMIDI(const char* path, const std::string& archiveEntry = {});
 	void UnloadMIDI();
 	void UpdatePendingSequence();
 	void RenderMIDIVideo(const RenderSettings& renderSettings);
 	void RegisterInput(InputState& inputState);
 
+	// Writes config.yml now. Called when the user applies settings and again on exit, so a kill
+	// rather than a clean close can't lose the changes made in the dialog.
+	void SaveSettings();
+
 	Localization* GetLocalization() { return localization.get(); }
 	void SetLanguage(const std::string& id);
-	// True once after a language change, so the menu bar and window title can be rebuilt.
-	[[nodiscard]] bool WasLocalizationDirty()
+	[[nodiscard]] const bool WasLocalizationDirty()
 	{
 		return std::exchange(localizationDirty, false);
 	}
 
-	// Pushes everything a crash report should know about the current session (crash-report
-	// settings, a snapshot of the config, loaded MIDI details) into the crash reporter. Call it
-	// whenever any of that changes rather than per frame.
-	void UpdateCrashContext();
-
-	// Collects the runtime-owned settings (audio, the active renderer's options) into the config and
-	// writes config.yml. Called when the user applies settings and again on exit, so nothing is lost
-	// if the app is killed rather than closed.
-	void SaveSettings();
-
 	MIDISequence* GetRendererSequence();
-
-	// The note counter and graph count this chart instead of the rendered MIDI when one is loaded.
-	// Returns null when the counter simply follows the MIDI.
-	const CJCMCGChart* GetCounterChart() const { return counterChart.get(); }
-	const std::string& GetCounterSourcePath() const { return counterSourcePath; }
-	// Display name of the MIDI loaded last (empty when none).
-	const std::string& GetLoadedMIDIPath() const { return pendingPath; }
-	// Song name for the opening render banner: the entry selected inside an archive when there was
-	// one, otherwise the loaded file name. Keeping it separate from pendingTitle leaves the window
-	// title showing the archive file that was opened.
-	const std::string& GetLoadedMIDITitle() const { return pendingArchiveEntry.empty() ? pendingTitle : pendingArchiveEntry; }
-	// Loads a .CJCMCG chart as the counter/graph source. Returns false and logs on failure.
-	bool LoadCounterSource(const char* path);
-	void ClearCounterSource();
 	MIDIAudio* GetMIDIAudio() { return midiAudio.get(); }
 	ThemesList* GetThemeList() { return themesList.get(); }
 	FontList* GetFontList() { return fontList.get(); }
 	NoteCounterInfo* GetNoteCounterInfo() { return noteCounterInfo.get(); }
-
-	// Per-track plain split for the overlay rates, all measured in one place. The note counter and
-	// the Graph overlay both read these, so their numbers come from a single computation and cannot
-	// disagree - including the first moment after a MIDI loads or the playhead is seeked.
-	uint64_t GetPlainPlayedNotes() const { return plainPlayedNotes; }
-	uint64_t GetPlainNotesPerSecond() const { return plainNotesPerSecond; }
-	uint64_t GetPlainPolyphony() const { return plainPolyphony; }
 	MIDIPlayerConfig* GetConfig() { return &config; }
-	MainWindow* GetMainWindow() { return mainWindow; }
 	RenderView* GetRenderView() { return renderView.get(); }
 	std::shared_ptr<MIDITimer> GetTimer() { return timer; }
-	std::shared_ptr<Progress> GetProgress() { return prog; }
+	Progress* GetProgress() { return prog; }
 	ResourcePackList* GetPackList() { return packList.get(); }
 	ColorPaletteList* GetColorList() { return colorList.get(); }
 	NavigationBar* GetNavigationBar() { return navigationBar.get(); }
+	std::string GetLastLoadedMIDIName() const { return pendingTitle; }
+
+	// What the last load found, for File > Load report. The numbers are measured once
+	// the sequence is ready, so they are exactly the ones the renderer plays.
+	struct LoadReport
+	{
+		bool valid = false;
+		std::string path;
+		std::string entry;
+		long long fileBytes = 0;
+		long long parseMilliseconds = 0;
+		long long notes = 0;
+		int tracks = 0;
+		size_t noteTracks = 0;
+		size_t keysUsed = 0;
+		double lengthSeconds = 0.0;
+		int resolution = 0;
+		size_t tempos = 0;
+		size_t timeSignatures = 0;
+		bool timeBased = false;
+
+		// What the repeats did to the load: how many notes the distinct tracks hold, how many were
+		// counted, and how many had to be stored.
+		uint64_t uniqueNotes = 0;
+		uint64_t storedNotes = 0;
+		uint32_t repeatedTracks = 0;
+		uint64_t entryBytes = 0;
+		uint64_t mergeBytes = 0;
+		long long decodeMilliseconds = 0;
+		long long mergeMilliseconds = 0;
+		long long indexMilliseconds = 0;
+	};
+
+	const LoadReport& GetLastLoadReport() const { return lastLoadReport; }
+
+	// A load that failed (out of memory, damaged file, ...) hands its reason over here. The
+	// UI shows it as a normal message, so a bad file can no longer abort the process.
+	std::string TakeLoadError();
+
+	// How much of each counter metric came from tracks the multiplier leaves alone. Measured
+	// once per frame so the counter and the Graph overlay show exactly the same numbers.
+	uint64_t GetPlainPlayedNotes() const { return plainPlayedNotes; }
+	uint64_t GetPlainNotesPerSecond() const { return plainNotesPerSecond; }
+	uint64_t GetPlainPolyphony() const { return plainPolyphonyNotes; }
+
+	// Optional .CJCMCG chart that drives the counter and the graph instead of the MIDI's notes.
+	bool LoadCounterSource(const char* path);
+	void ClearCounterSource();
+	const std::string& GetCounterSourcePath() const { return counterSourcePath; }
+	const CJCMCGChart* GetCounterChart() const { return counterChart.get(); }
+	// Set when the loaded chart's timeline does not match this song, so the settings page can warn
+	// instead of letting the counter drift away from the video.
+	const std::string& GetCounterSourceWarning() const { return counterSourceWarning; }
 
 	const RenderSettings& GetCurrentRenderSettings() const { return currentRenderSettings; }
-	// Lead-in used by the interactive playhead. Synthesia needs the same 5.4 s pre-roll as its
-	// video export so the title band is gone before the first falling note reaches the keys.
-	double GetPreviewPrerollSeconds();
-	double GetPreviewStartTime();
-	// Index of the render frame currently being drawn. Banner timing is derived from it so the
-	// exported frames and the banner cannot drift apart.
-	int GetCurrentFrame() const { return currentFrame; }
-	
+
 	const double GetFPS() const
 	{
 		return fps;
@@ -139,16 +162,6 @@ public:
 	}
 
 	bool IsLoading() const { return loading.load(); }
-	bool IsProcessingVisuals() const;
-	// True while a file is being opened, so the loading window (not the renderer-switch
-	// overlay) owns the indication.
-	bool IsFileVisualProcessing() const;
-	float GetVisualProcessingProgress() const;
-
-	// A load that failed leaves its reason here so the window can show it once, instead of the
-	// reason only reaching the console and the loading dialog simply vanishing.
-	bool ConsumeLoadError(std::string& message);
-	void SetLoadError(const std::string& message);
 	bool IsRendering() const { return rendering.load(); }
 
 	void BuildFontAtlas();
@@ -159,9 +172,8 @@ public:
 	void CaptureFrame();
 	void OnResize(int width, int height);
 
-	// Body lives in MIDIApp.cpp: constructs MIDILoader/MultithreadedMIDILoader
-	// via make_shared, which needs their complete types.
-	std::shared_ptr<AbstractMIDILoader> CreateLoader(const char* path, const std::string& archiveEntry = {});
+	// Body lives in MIDIApp.cpp: constructs the archive-aware multithreaded loader.
+	std::unique_ptr<AbstractMIDILoader> CreateLoader(const char* path, const std::string& archiveEntry);
 
 	bool hasSequence = false;
 	std::atomic_bool rendering = false;
@@ -176,43 +188,52 @@ private:
 	std::unique_ptr<ThemesList> themesList;
 	std::unique_ptr<FontList> fontList;
 	std::unique_ptr<AbstractMIDIRenderer> renderer;
-	// A renderer that needs the merged per-key store is built immediately but installed only
-	// after the worker has finished converting a packed sequence. The old renderer keeps drawing
-	// in the meantime, so selecting Piano From Above on a huge file no longer freezes the window.
-	std::unique_ptr<AbstractMIDIRenderer> pendingRenderer;
-	std::shared_ptr<MIDISequence> pendingRendererSequence;
 	std::vector<std::unique_ptr<AbstractOverlayRenderer>> overlays;
-	std::unique_ptr<BannerRenderer> bannerRenderer;
-	std::unique_ptr<ScoreOverlay> scoreOverlay;
 	std::unique_ptr<NavigationBar> navigationBar;
 	std::shared_ptr<NoteCounterInfo> noteCounterInfo;
-	// Owns the per-track cursors behind GetPlain*(); updated once per frame by UpdateOverlayRates().
-	std::unique_ptr<TrackNoteCounter> overlayTrackCounter;
-	uint64_t plainPlayedNotes = 0;
-	uint64_t plainNotesPerSecond = 0;
-	uint64_t plainPolyphony = 0;
-
-	// Optional .CJCMCG chart the counter/graph read instead of the rendered MIDI.
-	std::shared_ptr<CJCMCGChart> counterChart;
-	std::string counterSourcePath = "";
-	CounterChartScan counterScan;
-
-	// Fills the GetPlain*() values from the loaded sequence and the current playhead. Called once
-	// per frame before the overlays draw, so every overlay sees the same split.
-	void UpdateOverlayRates();
+	// std::unique_ptr<NoteCounterRenderer> noteCounterRenderer;
 	std::unique_ptr<BlurredQuadRenderer> blurredQuadRenderer; // for everything including note counter background, etc.
 	std::unique_ptr<ResourcePackList> packList;
 	std::shared_ptr<ColorPaletteList> colorList;
 	std::shared_ptr<RenderView> renderView;
-	std::shared_ptr<Progress> prog;
+	Progress* prog = nullptr;
 	std::shared_ptr<MIDITimer> timer;
 	std::unique_ptr<MIDIAudio> midiAudio;
+
+	// MOD: note farming (multiplier) support. The track counter weighs every stored note (its track's
+	// weight times its repeat count, both folded into one number), the chart scan drives the counter
+	// when a .CJCMCG source is loaded, and the graph overlay plots the same numbers the counter shows.
+	void UpdateOverlayRates();
+	void RebuildOverlayWeights(MIDISequence* sequence);
+	bool NeedsWeightedCounts() const;
+	std::unique_ptr<TrackNoteCounter> overlayTrackCounter;
+	std::unique_ptr<CounterChartScan> counterScan;
+	std::shared_ptr<CJCMCGChart> counterChart;
+	std::string counterSourcePath;
+	std::string counterSourceWarning;
+	// Resolved weight per note track, rebuilt when the sequence or the track weights change.
+	std::vector<uint32_t> overlayWeights{};
+	const MIDISequence* overlayWeightsSequence = nullptr;
+	std::vector<MIDIPlayerConfig::TrackWeight> overlayWeightsConfig{};
+	uint64_t plainPlayedNotes = 0;
+	uint64_t plainNotesPerSecond = 0;
+	uint64_t plainPolyphonyNotes = 0;
 	std::atomic_bool loading = false;
 
-	std::mutex loadErrorMutex;
-	std::string loadError = "";
-	bool hasLoadError = false;
-	
+	// A load asked for while the previous one is still stopping (right after Cancel)
+	// starts once it has stopped, instead of being silently dropped.
+	struct PendingLoad
+	{
+		bool waiting = false;
+		std::string path;
+		std::string entry;
+	};
+	PendingLoad pendingLoad;
+	void StartPendingLoad();
+
+	LoadReport lastLoadReport;
+	LoadReport pendingLoadReport;
+
 #pragma region Stats
 	double fps = 0.0;
 	double audioBuffer = -1.0;
@@ -222,12 +243,6 @@ private:
 	std::unique_ptr<Framebuffer> renderFramebuffer;
 	std::unique_ptr<Quad> fullscreenQuad;
 #pragma endregion
-
-	// Synthesia renders use the reference's note-fall lead-in, which temporarily overrides the
-	// preview's note-size window. The original value is restored when the render finishes.
-	long savedViewTicks = 0;
-	bool hasSavedViewTicks = false;
-	void ApplySynthesiaRenderView();
 
 	std::mutex appMutex;
 	std::mutex thisMtx;
@@ -241,28 +256,28 @@ private:
 	std::vector<uint8_t> exportPixels{};
 	std::unique_ptr<FFmpegPipe> ffmpegPipe;
 
+	// The loader is owned by the app rather than the loading thread: the loading dialog reads
+	// its progress while the parse runs, so it has to outlive the thread that fills it. Once the
+	// sequence is applied (or the load failed) it is dropped again together with the file bytes
+	// it mapped, so a song does not keep its loader for the whole session.
+	std::unique_ptr<AbstractMIDILoader> activeLoader;
+	void ReleaseLoader();
+	std::mutex loadErrorMutex;
+	std::string pendingLoadError;
+
 	// staging variables for thread-safe loading
-	std::shared_ptr<MIDISequence> pendingSeq = nullptr;
+	std::unique_ptr<MIDISequence> pendingSeq;
+	std::unique_ptr<KeyNoteIndexData> pendingKeyIndex;
 	std::string pendingTitle = "";
-	// Entry chosen inside an archive, if the last load came from one. Used by the render banner so
-	// it shows the song's name rather than the archive's file name.
-	std::string pendingArchiveEntry = "";
-	// Full path of the MIDI currently being loaded, kept for crash reports.
-	std::string pendingPath = "";
-	std::string currentMidiPath = "";
 	std::atomic_bool hasPendingSeq{ false };
 
-	// Cheap per-frame half of UpdateCrashContext: just the flags that change as playback runs.
-	void UpdateCrashRuntimeFlags();
-	void FinishPendingRenderer();
-	// Builds the selected renderer for a packed sequence without blocking: the per-key store is
-	// prepared on a worker and installed by FinishPendingRenderer. Unlike a renderer switch this
-	// keeps the user's renderer instead of forcing MIDITrail.
-	void DeferPendingSequenceRenderer(std::shared_ptr<MIDISequence> sequence);
-	bool pendingRendererStartsPlayback = false;
-	// Per-file presets are applied on the render thread after the sequence is safely staged.
-	void ApplyFilePreset(const std::string& path);
-	void SaveFilePreset(const std::string& path);
+	// animated "Rendered with Comet" / "Now playing" card
+	unsigned int introLogoTex = 0; // GL texture of assets/icons/icon512.png
+	void LoadIntroLogo();
+	void DrawIntroWatermark();
+	double previewIntroStart = -1.0; // wall-clock secs when the current MIDI finished loading; <0 = not showing
+	float introBlurY = 0.f;          // normalized, bottom-origin
+	float introBlurH = 0.f;          // 0 = no blur this frame
 
 	// prepares the app for rendering (disabling navigation, ui, etc.)
 	void PrepareRendering();
