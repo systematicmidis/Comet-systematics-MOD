@@ -17,9 +17,9 @@ namespace
 
 void Localization::PreloadLanguages()
 {
-	for (const auto& file : fs::directory_iterator("./assets/locales"))
+	for (const auto& entry : fs::directory_iterator("./assets/locales"))
 	{
-		const auto& path = file.path();
+		const auto& path = entry.path();
 		if (!Utils::FileExists(path.string())) continue;
 		if (path.extension() != ".json") continue;
 

@@ -20,23 +20,23 @@ bool Fonts::LoadI18nData(const std::string& path)
 {
 	bool success = false;
 	
-	for (auto& f : fs::directory_iterator(path))
+	for (auto& entry : fs::directory_iterator(path))
 	{
-		const fs::path& path = f.path();
-		if (!path.stem().string().starts_with("i18n.")) continue;
+		const fs::path& filePath = entry.path();
+		if (!filePath.stem().string().starts_with("i18n.")) continue;
 		success = true;
 
-		std::ifstream f(path, std::ios::binary | std::ios::ate);
-		if (!f)
+		std::ifstream file(filePath, std::ios::binary | std::ios::ate);
+		if (!file)
 		{
 			success = false;
 			continue;
 		}
-		std::streamsize size = f.tellg();
-		f.seekg(0);
+		std::streamsize size = file.tellg();
+		file.seekg(0);
 
 		std::vector<char> i18n((size_t)size);
-		if (!(bool)f.read(i18n.data(), size))
+		if (!(bool)file.read(i18n.data(), size))
 		{
 			success = false;
 			continue;
