@@ -23,6 +23,16 @@ public:
 		return "Realtime Audio";
 	}
 
+	// Its own key: every engine without one would share "audio" and overwrite the others.
+	std::string GetSerializationKey() override
+	{
+		return "realtimeAudio";
+	}
+
+	YAML::Node GetSettings() override;
+	void LoadSettings(const YAML::Node& node) override;
+	void RenderSettings() override;
+
 	bool IsSupported() override
 	{
 		return true;
@@ -76,5 +86,11 @@ private:
 	std::atomic_bool audioMuted = false;
 	std::thread audioThread;
 
+	// The synthesizer the notes go to. Empty means the automatic choice.
+	std::string synthDevice;
+	std::vector<SynthDevice> synthDevices;
+	bool synthDevicesLoaded = false;
+
 	void ResetEvents();
+	void SelectSynth(const std::string& deviceName);
 };

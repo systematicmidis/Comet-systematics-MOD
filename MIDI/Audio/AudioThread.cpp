@@ -1,6 +1,7 @@
 // idk how but this is blazingly fast
 
 #include "AudioThread.h"
+#include "imgui.h"
 #include <thread>
 #include <vector>
 #include <array>
@@ -31,7 +32,7 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
     Stop();
     // REFACTOR: MIDIOut used to swallow its own init result; the outcome is logged here as well so a
     // missing MIDI backend is visible even when playback still "starts".
-    midiOut->Initialize();
+    midiOut->Initialize(synthDevice);
     logger.Info("Starting audio thread");
     stopFlag = false;
 
@@ -321,4 +322,86 @@ void AudioThread::ResetEvents()
         midiOut->SendEvent(0xB0 | ch | (121 << 8));
         midiOut->SendEvent(0xB0 | ch | (123 << 8));
     }
+}
+
+void AudioThread::SelectSynth(const std::string& deviceName)
+{
+    if (synthDevice == deviceName) return;
+
+    const bool wasPlaying = IsPlaying();
+
+    // Stop first: no thread may send while the old device is closed.
+    if (wasPlaying) Stop();
+
+    synthDevice = deviceName;
+    midiOut->Shutdown();
+
+    // Start() opens the device again, so a change is heard without pressing play.
+    if (wasPlaying) Start(seq, timer);
+}
+
+YAML::Node AudioThread::GetSettings()
+{
+    YAML::Node node;
+    node["synthDevice"] = synthDevice;
+    return node;
+}
+
+void AudioThread::LoadSettings(const YAML::Node& node)
+{
+    if (!node) return;
+    if (node["synthDevice"])
+        synthDevice = node["synthDevice"].as<std::string>();
+}
+
+void AudioThread::RenderSettings()
+{
+    // Finding OmniMIDI loads its DLL, so the list is kept until Refresh asks for it again.
+    if (!synthDevicesLoaded)
+    {
+        synthDevices = MIDIOut::GetDevices();
+        synthDevicesLoaded = true;
+    }
+
+    std::string automatic = "Automatic";
+    if (!synthDevices.empty())
+        automatic += " (" + synthDevices.front().name + ")";
+
+    const std::string current = synthDevice.empty() ? automatic : synthDevice;
+
+    ImGui::TextUnformatted("Synthesizer");
+    ImGui::SameLine(150.0f);
+    ImGui::SetNextItemWidth(320.0f);
+    if (ImGui::BeginCombo("##synthDevice", current.c_str()))
+    {
+        if (ImGui::Selectable(automatic.c_str(), synthDevice.empty()))
+            SelectSynth(std::string());
+
+        for (const SynthDevice& device : synthDevices)
+        {
+            if (ImGui::Selectable(device.name.c_str(), synthDevice == device.name))
+                SelectSynth(device.name);
+        }
+
+        ImGui::EndCombo();
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh##synthDevices"))
+        synthDevices = MIDIOut::GetDevices();
+
+    ImGui::TextDisabled("Comet sends every note to this synthesizer. OmniMIDI needs its driver; "
+        "Microsoft GS Wavetable Synth and VirtualMIDISynth are Windows MIDI ports.");
+
+    const std::string opened = midiOut->GetDeviceName();
+    if (!opened.empty())
+        ImGui::TextDisabled("Now using: %s", opened.c_str());
+
+    const std::string& lastError = midiOut->GetOpenError();
+    if (!lastError.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", lastError.c_str());
+
+    if (synthDevices.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f),
+            "No synthesizer was found. Install OmniMIDI or a Windows MIDI synthesizer, then press Refresh.");
 }

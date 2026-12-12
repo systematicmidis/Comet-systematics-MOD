@@ -421,8 +421,6 @@ if(MSVC)
     target_link_options(Comet PRIVATE
         $<$<CONFIG:Release>:/DEBUG:FASTLINK>
     )
-    # TEMPORARY
-    add_compile_options(/showIncludes)
 else()
     target_compile_options(Comet PRIVATE
         $<$<CONFIG:Release>:-O3>
