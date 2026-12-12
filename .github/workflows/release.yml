@@ -22,6 +22,16 @@ jobs:
           path: ~\AppData\Local\vcpkg\archives
           key: vcpkg-windows-${{ hashFiles('vcpkg.json', '.gitmodules') }}
 
+      # actions/checkout clones submodules with --depth 1. vcpkg then cannot
+      # read the commit named in vcpkg.json (builtin-baseline), and the
+      # Configure step fails with "failed to `git show` versions/baseline.json".
+      - name: Deepen vcpkg
+        shell: bash
+        run: |
+          if [ "$(git -C external/vcpkg rev-parse --is-shallow-repository)" = "true" ]; then
+            git -C external/vcpkg fetch --unshallow --tags
+          fi
+
       - name: Configure
         run: cmake -B build -S . -A x64
 
@@ -38,6 +48,14 @@ jobs:
           $folder = "Comet-Systematics-MOD-$version-win64"
           New-Item -ItemType Directory -Force "dist/$folder" | Out-Null
           Copy-Item "build/Release/*" "dist/$folder" -Recurse
+          # vcpkg puts the runtime DLLs next to the exe, but the applocal step
+          # can be skipped. Copy them from the vcpkg install tree as well so
+          # the zip always contains every DLL the app needs to start.
+          $vcpkgBin = "build/vcpkg_installed/x64-windows/bin"
+          if (-not (Test-Path $vcpkgBin)) {
+            throw "vcpkg runtime DLLs not found in $vcpkgBin"
+          }
+          Copy-Item "$vcpkgBin/*.dll" "dist/$folder" -Force
           Remove-Item "dist/$folder/*.pdb" -ErrorAction SilentlyContinue
           Copy-Item LICENSE.txt, README.md "dist/$folder"
           Copy-Item "build/Release/Comet.exe" "dist/Comet-Release.exe"
