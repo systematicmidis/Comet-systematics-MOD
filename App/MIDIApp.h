@@ -90,6 +90,11 @@ public:
 	FontList* GetFontList() { return fontList.get(); }
 	NoteCounterInfo* GetNoteCounterInfo() { return noteCounterInfo.get(); }
 	MIDIPlayerConfig* GetConfig() { return &config; }
+
+	// Fast DeDupe for archive layers. It starts off on every launch: a layer made of different
+	// tiles that happen to fit the declared size would be filled with the wrong bytes.
+	bool IsFastDedupeEnabled() const { return fastDedupe; }
+	void SetFastDedupeEnabled(bool on) { fastDedupe = on; }
 	RenderView* GetRenderView() { return renderView.get(); }
 	std::shared_ptr<MIDITimer> GetTimer() { return timer; }
 	Progress* GetProgress() { return prog; }
@@ -181,6 +186,10 @@ public:
 private:
 	MainWindow* mainWindow;
 	MIDIPlayerConfig config;
+
+	// Session-only Fast DeDupe switch. The archive reader is static and runs before a loader
+	// exists, so the flag is applied when the next loader is created.
+	bool fastDedupe = false;
 
 	std::unique_ptr<Localization> localization;
 	bool localizationDirty = false;

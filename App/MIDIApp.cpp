@@ -155,8 +155,9 @@ std::unique_ptr<AbstractMIDILoader> MIDIApp::CreateLoader(const char* path, cons
 	loader->SetLayeredDedupe(true);
 
 	// The archive reader is the only place the layers themselves can be skipped, and it is static
-	// because extraction happens before a loader exists.
-	ArchiveLoader::SetRiskyFastDedupe(false);
+	// because extraction happens before a loader exists. Fast DeDupe fills the layer to the size
+	// the archive declares, so the notes and the note-block index are the same as a full decode.
+	ArchiveLoader::SetRiskyFastDedupe(fastDedupe);
 	return loader;
 }
 

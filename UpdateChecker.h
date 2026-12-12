@@ -68,21 +68,24 @@ public:
 
 	static SourcePackage ResolvePackage(Source source);
 
-	// The prebuilt exe attached to the newest release, for when a build is not wanted. The file name
-	// is the build type: Comet-Release.exe is a normal release, Comet-Debug.exe a debug build.
+	// The prebuilt files attached to the newest release, for when a build is not wanted. The win64
+	// zip is fetched first: it holds the DLLs the exe loads at start, so the updater can check the
+	// folder Comet runs from before it installs anything. The exe asset is fetched next. Its own
+	// name says which build it is (Comet-Release.exe or Comet-Debug.exe), but both are installed
+	// under the same name, Comet.exe.
 	struct ReleaseExe
 	{
 		bool ok = false;
 		std::string tag;
-		// The name the exe is installed as (Comet-Release.exe or Comet-Debug.exe);
-		// downloadName is the asset's own name, which is a zip when the release carries
-		// the whole win64 folder.
-		std::string assetName;
-		std::string downloadName;
-		std::string exeName;
-		std::string downloadUrl;
 		std::string pageUrl;
-		bool archive = false; // the download is a zip that holds the exe
+		// The whole win64 folder as a zip, e.g. Comet-Systematics-MOD-v2.0.1-win64.zip.
+		std::string archiveName;
+		std::string archiveUrl;
+		// The asset's own name, which is the build type.
+		std::string exeName;
+		std::string exeUrl;
+		// The name it is installed as, for both build types.
+		std::string installedName;
 		std::string error;
 	};
 

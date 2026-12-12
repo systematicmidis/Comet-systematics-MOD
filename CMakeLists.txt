@@ -382,6 +382,35 @@ if(WIN32)
     )
 endif()
 
+# Comet links the shared C/C++ runtime (/MD), so the exe imports MSVCP140.dll,
+# VCRUNTIME140.dll and VCRUNTIME140_1.dll. If the PC has no (or an older) Visual C++
+# redistributable, Windows fails before main() runs and shows "The application was
+# unable to start correctly (0xc000007b)". Copy the matching runtime next to the exe,
+# so every build folder and the win64 zip carry it. The folder is derived from the
+# compiler path so any Visual Studio version works.
+if(MSVC AND WIN32)
+    file(TO_CMAKE_PATH "${CMAKE_CXX_COMPILER}" _comet_compiler)
+    string(REGEX REPLACE "/Tools/MSVC/[^/]+/.*$" "/Redist/MSVC"
+        _comet_redist_root "${_comet_compiler}")
+    file(GLOB _comet_crt_dirs "${_comet_redist_root}/*/x64/Microsoft.VC*.CRT")
+
+    if(_comet_crt_dirs)
+        list(SORT _comet_crt_dirs)
+        list(GET _comet_crt_dirs -1 _comet_crt_dir)
+        file(GLOB _comet_runtime_dlls "${_comet_crt_dir}/*.dll")
+
+        add_custom_command(TARGET Comet POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${_comet_runtime_dlls}
+                $<TARGET_FILE_DIR:Comet>
+            COMMENT "Copying the Visual C++ runtime next to Comet.exe"
+        )
+    else()
+        message(WARNING "Comet: no Visual C++ runtime found under ${_comet_redist_root}; "
+            "this build needs the Visual C++ redistributable installed to start.")
+    endif()
+endif()
+
 # <Windows.h> defines min/max as function-like macros, which mangle any
 # std::min()/std::max() call in a TU that (transitively) includes it.
 # NOMINMAX suppresses those macros; nothing in Comet relies on them now.

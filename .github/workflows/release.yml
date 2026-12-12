@@ -58,6 +58,15 @@ jobs:
           Copy-Item "$vcpkgBin/*.dll" "dist/$folder" -Force
           Remove-Item "dist/$folder/*.pdb" -ErrorAction SilentlyContinue
           Copy-Item LICENSE.txt, README.md "dist/$folder"
+          # The exe loads these at start. A package without them fails before main() runs
+          # with "The application was unable to start correctly (0xc000007b)".
+          $required = "msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll",
+            "vcruntime140_1.dll", "glfw3.dll", "libcurl.dll", "bass.dll", "bassmidi.dll"
+          foreach ($name in $required) {
+            if (-not (Test-Path "dist/$folder/$name")) {
+              throw "The package is missing $name, so Comet would not start on a PC without it."
+            }
+          }
           Copy-Item "build/Release/Comet.exe" "dist/Comet-Release.exe"
           Copy-Item "build/Debug/Comet.exe" "dist/Comet-Debug.exe"
           Compress-Archive -Path "dist/$folder" -DestinationPath "dist/$folder.zip"

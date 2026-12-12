@@ -130,7 +130,9 @@ void NoteCounterRenderer::RenderUMP(float counterScale)
 		else if (MIDISequence* seq = app->GetRendererSequence())
 		{
 			maxNotes = std::max(maxNotes, seq->notes > 0 ? (uint64_t)seq->notes : 0);
-			const double lengthSeconds = (double)seq->GetLength() / 1000.0;
+			// GetLength() is in ticks, not milliseconds; treating it as milliseconds made the
+			// counter reserve room for hours of empty time on songs with a high tick count.
+			const double lengthSeconds = seq->CalcLengthMilliseconds() / 1000.0;
 			maxSeconds = std::max(maxSeconds, lengthSeconds);
 
 			if (TempoMap* tempoMap = seq->GetTempoMap())

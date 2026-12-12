@@ -272,9 +272,15 @@ void UpdateBuilder::Start(const Options& options)
 
 	source = options.source;
 	configuration = options.configuration;
-	installedName = ExeNameFor(configuration);
+	// Both build types are installed under the same name, so the updater never leaves a second
+	// Comet next to the running one.
+	installedName = std::filesystem::path(EXE_NAME).string();
 	installedInPlace = false;
 	downloadedExe.clear();
+	packageRoot.clear();
+	releaseTag.clear();
+	releaseExeName.clear();
+	releaseExeUrl.clear();
 
 	cancelRequested = false;
 	exeReady = false;
@@ -289,11 +295,6 @@ void UpdateBuilder::Start(const Options& options)
 	// The worker owns a reference, so the build keeps going even if the dialog is closed.
 	std::shared_ptr<UpdateBuilder> self = shared_from_this();
 	std::thread([self, options]() { self->Run(options); }).detach();
-}
-
-std::string UpdateBuilder::ExeNameFor(Configuration configuration)
-{
-	return configuration == Configuration::Debug ? "Comet-Debug.exe" : "Comet-Release.exe";
 }
 
 bool UpdateBuilder::IsDebugBuild(const std::filesystem::path& exe)
@@ -358,7 +359,25 @@ void UpdateBuilder::Run(const Options&)
 
 	auto stopFailed = [this]() { running = false; };
 
-	// There is nothing to compile: the release's prebuilt build is downloaded and installed.
+	// There is nothing to compile. The release's zip comes first, because it holds the DLLs the new
+	// exe loads at start, then the exe itself.
+	if (!DownloadReleasePackage())
+	{
+		if (cancelRequested)
+			stopCancelled();
+		else
+			stopFailed();
+		return;
+	}
+
+	// The zip is compared with the folder Comet runs from, and a DLL that folder lacks is written
+	// before the exe arrives: without it the new exe would fail at start with 0xc000007b.
+	if (!InstallLibraries(GetRunningExePath().parent_path()))
+	{
+		stopFailed();
+		return;
+	}
+
 	if (!DownloadReleaseExe())
 	{
 		if (cancelRequested)
@@ -795,8 +814,9 @@ bool UpdateBuilder::Compile()
 	return true;
 }
 
-// Fetches the prebuilt build the newest release carries instead of compiling anything.
-bool UpdateBuilder::DownloadReleaseExe()
+// Fetches the release's win64 zip and unpacks it. The zip carries every DLL the exe loads at
+// start, so what it holds can be compared with the folder Comet runs from before the exe arrives.
+bool UpdateBuilder::DownloadReleasePackage()
 {
 	SetStage(Stage::Downloading, "Looking for the prebuilt build...", 0.0f);
 
@@ -812,19 +832,72 @@ bool UpdateBuilder::DownloadReleaseExe()
 	if (cancelRequested)
 		return false;
 
-	installedName = release.assetName;
+	releaseTag = release.tag;
+	releaseExeName = release.exeName;
+	releaseExeUrl = release.exeUrl;
+	installedName = release.installedName;
 
-	const std::string downloadName =
-		release.downloadName.empty() ? release.assetName : release.downloadName;
-
-	const std::filesystem::path dest = workRoot / "download" / downloadName;
+	const std::filesystem::path dest = workRoot / "download" / release.archiveName;
 	std::error_code ec;
 	std::filesystem::create_directories(dest.parent_path(), ec);
 
-	SetStage(Stage::Downloading, "Downloading " + downloadName + " from " +
+	SetStage(Stage::Downloading, "Downloading " + release.archiveName + " from " +
 		(release.tag.empty() ? std::string("the newest release") : release.tag) + "...", 0.0f);
 
-	if (!Download(release.downloadUrl, dest))
+	if (!Download(release.archiveUrl, dest))
+		return false;
+
+	if (cancelRequested)
+		return false;
+
+	// An HTML error page is far too small to be the build folder, so it is refused.
+	const std::uintmax_t size = std::filesystem::file_size(dest, ec);
+	if (ec || size < 64 * 1024)
+	{
+		Fail("The download is not a Comet build (" +
+			std::to_string((long long)(ec ? 0 : size)) +
+			" bytes). The release may not carry the real file yet; build the source instead.");
+		return false;
+	}
+
+	packageRoot = workRoot / "package";
+	std::filesystem::remove_all(packageRoot, ec);
+	std::filesystem::create_directories(packageRoot, ec);
+
+	SetStage(Stage::Extracting, "Unpacking " + release.archiveName + "...", 0.0f);
+	if (!Extract(dest, packageRoot))
+	{
+		packageRoot.clear();
+		return false;
+	}
+
+	if (cancelRequested)
+		return false;
+
+	// The zip keeps everything under one folder named after the release, which is the folder
+	// the DLLs and the assets live in.
+	packageRoot = SingleRoot(packageRoot);
+	return true;
+}
+
+// Fetches the exe for this build type. Its asset name says which build it is, but it is installed
+// as Comet.exe either way.
+bool UpdateBuilder::DownloadReleaseExe()
+{
+	if (releaseExeUrl.empty())
+	{
+		Fail("The release does not carry the exe this build needs.");
+		return false;
+	}
+
+	const std::filesystem::path dest = workRoot / "download" / releaseExeName;
+	std::error_code ec;
+	std::filesystem::create_directories(dest.parent_path(), ec);
+
+	SetStage(Stage::Downloading, "Downloading " + releaseExeName + " from " +
+		(releaseTag.empty() ? std::string("the newest release") : releaseTag) + "...", 0.0f);
+
+	if (!Download(releaseExeUrl, dest))
 		return false;
 
 	if (cancelRequested)
@@ -837,80 +910,15 @@ bool UpdateBuilder::DownloadReleaseExe()
 	{
 		Fail("The download is not a Comet build (" +
 			std::to_string((long long)(ec ? 0 : size)) +
-			" bytes). The release may not carry the real file yet; build the source instead.");
+			" bytes). The release may not carry the real file yet.");
 		return false;
 	}
 
-	if (!release.archive)
-	{
-		downloadedExe = dest;
-		return true;
-	}
-
-	// The release carries the whole win64 folder. Its exe is taken out of the zip; its
-	// assets are installed too, so a version that needs new ones isn't left with the old ones.
-	packageRoot = workRoot / "package";
-	std::filesystem::remove_all(packageRoot, ec);
-	std::filesystem::create_directories(packageRoot, ec);
-
-	SetStage(Stage::Extracting, "Unpacking " + downloadName + "...", 0.0f);
-	if (!Extract(dest, packageRoot))
-	{
-		packageRoot.clear();
-		return false;
-	}
-
-	if (cancelRequested)
-		return false;
-
-	// The GitHub zip keeps everything under one folder named after the release, which is
-	// the folder the exe and the assets live in.
-	const std::filesystem::path packageDir = SingleRoot(packageRoot);
-
-	std::string wanted = release.exeName.empty() ? release.assetName : release.exeName;
-	for (char& c : wanted)
-		if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-
-	std::error_code dirError;
-	std::filesystem::path preferred;
-	std::filesystem::path plainComet;
-
-	for (std::filesystem::recursive_directory_iterator it(packageDir, dirError), end;
-		!dirError && it != end; it.increment(dirError))
-	{
-		std::error_code fileError;
-		if (!it->is_regular_file(fileError))
-			continue;
-
-		std::string lower = it->path().filename().string();
-		for (char& c : lower)
-			if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-
-		if (lower == wanted)
-		{
-			preferred = it->path();
-			break;
-		}
-
-		// The packaged zip may call the file plainly Comet.exe. Keep the first such file
-		// so a release that renames its exe still installs.
-		if (plainComet.empty() && lower == "comet.exe")
-			plainComet = it->path();
-	}
-
-	downloadedExe = !preferred.empty() ? preferred : plainComet;
-	if (downloadedExe.empty())
-	{
-		packageRoot.clear();
-		Fail("Unpacked " + downloadName + ", but no Comet exe was inside it.");
-		return false;
-	}
-
-	packageRoot = downloadedExe.parent_path();
+	downloadedExe = dest;
 	return true;
 }
 
-// Puts the new exe in place under the name that says which build it is. When Comet is already
+// Puts the new exe in place as Comet.exe, whichever build type it is. When Comet is already
 // running from that file the usual rename dance swaps it out; otherwise it is written beside the
 // running exe and takes over when that file is started.
 bool UpdateBuilder::InstallExe(const std::filesystem::path& newExe)
@@ -979,6 +987,71 @@ bool UpdateBuilder::InstallExe(const std::filesystem::path& newExe)
 	}
 
 	return InstallAssets(target.parent_path());
+}
+
+// The exe imports glfw3, libcurl, the Visual C++ runtime and others, so the loader needs them
+// before any code runs. The release's zip is compared with the folder Comet runs from, and every
+// DLL it holds that the folder lacks is written before the new exe arrives: a new exe dropped next
+// to an older folder that lacks them fails with "The application was unable to start correctly
+// (0xc000007b)". Files that are already there are left alone, because a loaded DLL is mapped by
+// this process and cannot be overwritten.
+bool UpdateBuilder::InstallLibraries(const std::filesystem::path& targetDir)
+{
+	if (packageRoot.empty())
+		return true;
+
+	std::error_code ec;
+	if (!std::filesystem::is_directory(packageRoot, ec))
+		return true;
+
+	// Compare first, so a release that needs nothing does not switch the stage for no reason.
+	std::vector<std::filesystem::path> missing;
+	for (std::filesystem::directory_iterator it(packageRoot, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::error_code fileError;
+		if (!it->is_regular_file(fileError))
+			continue;
+
+		const std::filesystem::path source = it->path();
+
+		std::string extension = source.extension().string();
+		for (char& c : extension)
+		{
+			if (c >= 'A' && c <= 'Z')
+				c = static_cast<char>(c - 'A' + 'a');
+		}
+
+		if (extension != ".dll")
+			continue;
+
+		std::error_code existsError;
+		if (!std::filesystem::exists(targetDir / source.filename(), existsError))
+			missing.push_back(source);
+	}
+
+	if (missing.empty())
+	{
+		SetMessage("The release holds no DLL this folder is missing.");
+		return true;
+	}
+
+	SetStage(Stage::Installing, "Installing " + std::to_string(missing.size()) +
+		(missing.size() == 1 ? " missing DLL..." : " missing DLLs..."), 0.25f);
+
+	for (const std::filesystem::path& source : missing)
+	{
+		std::error_code copyError;
+		std::filesystem::copy_file(source, targetDir / source.filename(),
+			std::filesystem::copy_options::none, copyError);
+		if (copyError)
+		{
+			Fail("Could not write " + source.filename().string() + " next to Comet (" +
+				copyError.message() + ").");
+			return false;
+		}
+	}
+
+	return true;
 }
 
 // Copies the assets the release's zip carries, so a version that needs new ones isn't

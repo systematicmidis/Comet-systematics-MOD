@@ -27,9 +27,9 @@ void UpdateDialog::DrawBuildSection()
 	const UpdateBuilder::Status status = builder->GetStatus();
 
 	ImGui::Spacing();
-	ImGui::TextDisabled("Installs the chosen build from the newest release: Comet-Release.exe or "
-		"Comet-Debug.exe, plus the release's assets when it carries a whole win64 folder. "
-		"The Comet you are running is rewritten; nothing is compiled here.");
+	ImGui::TextDisabled("Downloads the newest release's win64 zip first and adds any DLL this "
+		"folder is missing, then downloads Comet-Release.exe or Comet-Debug.exe and installs it as "
+		"Comet.exe. The Comet you are running is rewritten; nothing is compiled here.");
 
 	auto start = [this]()
 	{
@@ -51,8 +51,8 @@ void UpdateDialog::DrawBuildSection()
 	if (ImGui::RadioButton("Debug##updateConfig", debugBuild))
 		debugBuild = true;
 	ImGui::SetItemTooltip("Release is the normal build. Debug keeps Comet's assertions and symbols: "
-		"slower, but it reports problems. They are installed as Comet-Release.exe and Comet-Debug.exe, "
-		"so the file name says which one it is.");
+		"slower, but it reports problems. Both are installed as Comet.exe; the release downloads "
+		"Comet-Release.exe and the debug build downloads Comet-Debug.exe.");
 
 	ImGui::EndDisabled();
 	ImGui::Spacing();

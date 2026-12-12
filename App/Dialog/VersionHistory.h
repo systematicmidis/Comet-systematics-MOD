@@ -15,6 +15,18 @@ struct CometVersionEntry
 inline const std::vector<CometVersionEntry>& GetCometVersionHistory()
 {
 	static const std::vector<CometVersionEntry> history = {
+		{ "2.0.2", "2026-12-12", {
+			"Check every byte of a repeated archive layer before Fast DeDupe fills it, so its notes and note-block index match a normal load.",
+			"Reach the real note total in the counter, the Mod tab and the load report when a proven repeat stores only one cycle.",
+			"Build the note counter from the song's real length instead of its tick count, so it no longer reserves empty space at the end.",
+			"Download the release zip first, install its missing DLLs, and then install the release or debug exe as Comet.exe.",
+			"Publish both build types and a complete win64 zip from one release tag.",
+		} },
+		{ "2.0.1", "2026-12-11", {
+			"Fix the release workflow so a tag publishes both exes and a complete zip.",
+			"Add realtime synthesizer selection and remove /showIncludes.",
+			"Fix range-for variable redefinitions that break the VS 2022 build.",
+		} },
 		{ "2.0.0", "2026-12-10", {
 			"Keep special-character MIDI filenames through archives, launch options and rendered videos.",
 			"Save settings on any close, not only on Apply & Close.",

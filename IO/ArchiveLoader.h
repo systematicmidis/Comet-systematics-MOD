@@ -68,9 +68,10 @@ public:
 	// entries use it as the note-store ceiling too, since notes are what they still keep.
 	static uint64_t MemoryBudget();
 
-	// Risky fast dedup: stop decoding a layer once its first tile has repeated and the rest of the
-	// layer divides exactly by that tile's size. Wrong on a layer made of different tiles that
-	// happen to fit, which is why it is off unless the user turns it on for a session.
+	// Fast dedup: once a layer's first tile has repeated, read the rest of the layer and compare
+	// every byte with that tile before the tail is filled from it. A layer that differs anywhere is
+	// read in full, so the notes and the note-block index are the same as without the option.
+	// Off unless the user turns it on for a session.
 	static void SetRiskyFastDedupe(bool on);
 
 	// Opens a compressed file as a stream, so a MIDI that expands to more than this machine can

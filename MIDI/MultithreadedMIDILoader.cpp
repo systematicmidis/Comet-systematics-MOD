@@ -202,7 +202,16 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 							if (cycleNotes > 0)
 								proven->notes = prefixNotes + cycleNotes * (long long)repeat.cycles;
 
+							// One cycle is stored, but it stands for every copy the file held: the counter,
+							// the Mod tab and the load report all multiply a stored note by this count.
+							for (uint32_t& copies : proven->noteTrackMultiplicity)
+								copies = (uint32_t)std::min<uint64_t>((uint64_t)copies * repeat.cycles, UINT32_MAX);
+
 							proven->trackCount = repeat.declaredTracks;
+							details.totalNotes = (uint64_t)proven->notes;
+							details.storedNotes = proven->storedNotes;
+							details.mergeBytes = (uint64_t)proven->storedNotes * NOTE_BYTES;
+							details.repeatedTracks = (uint32_t)(repeat.cycles - 1);
 							std::cout << "  Proven notes: " << proven->notes << std::endl;
 							return finish(std::move(proven));
 						}

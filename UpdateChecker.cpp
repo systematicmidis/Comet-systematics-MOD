@@ -283,9 +283,8 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 	const SourceInfo& info = GetSourceInfo(source);
 
 	ReleaseExe result;
-	result.assetName = debug ? "Comet-Debug.exe" : "Comet-Release.exe";
-	result.exeName = result.assetName;
-	result.downloadName = result.assetName;
+	const std::string wantedExe = debug ? "Comet-Debug.exe" : "Comet-Release.exe";
+	result.installedName = "Comet.exe";
 
 	const ReleaseListing listing = FindLatestRelease(info);
 
@@ -306,12 +305,7 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 	result.tag = listing.tag;
 	result.pageUrl = listing.pageUrl;
 
-	std::string archiveUrl;
-	std::string archiveName;
-	std::string exeUrl;
-	std::string exeName;
-
-	for (const auto& asset : listing.release.value("assets", nlohmann::json::array()))
+		for (const auto& asset : listing.release.value("assets", nlohmann::json::array()))
 	{
 		if (!asset.is_object())
 			continue;
@@ -321,54 +315,46 @@ UpdateChecker::ReleaseExe UpdateChecker::ResolveReleaseExe(Source source, bool d
 		if (name.empty() || url.empty())
 			continue;
 
-		// The file name is the build type. A tag or version in front of it is fine as
-		// long as the name ends with the one that was asked for.
-		const bool matches = name == result.assetName ||
-			(name.size() > result.assetName.size() &&
-				name.compare(name.size() - result.assetName.size(),
-					result.assetName.size(), result.assetName) == 0);
-
-		// A release that carries the whole win64 folder is used for a release build even
-		// when it also attaches the bare exe: the assets are then updated with the exe
-		// instead of keeping the old ones. A debug build always comes from its own exe,
-		// because the folder holds the release build.
-		if (!debug && archiveUrl.empty() && name.size() > 4 &&
-			name.find("win64") != std::string::npos &&
-			(name.compare(name.size() - 4, 4, ".zip") == 0 ||
-				name.compare(name.size() - 4, 4, ".ZIP") == 0))
+		// The zip holds the whole build folder, the DLLs included, so the updater can check
+		// them before it installs the exe. One is enough.
+		if (result.archiveUrl.empty() && name.find("win64") != std::string::npos &&
+			(name.ends_with(".zip") || name.ends_with(".ZIP")))
 		{
-			archiveUrl = url;
-			archiveName = name;
+			result.archiveName = name;
+			result.archiveUrl = url;
+			continue;
 		}
 
-		if (matches && exeUrl.empty())
+		// The file name is the build type. A tag or version in front of it is fine as long
+		// as the name ends with the one that was asked for.
+		const bool matches = name == wantedExe ||
+			(name.size() > wantedExe.size() &&
+				name.compare(name.size() - wantedExe.size(), wantedExe.size(), wantedExe) == 0);
+
+		if (matches && result.exeUrl.empty())
 		{
-			exeUrl = url;
-			exeName = name;
+			result.exeName = name;
+			result.exeUrl = url;
 		}
 	}
 
-	if (debug ? !exeUrl.empty() : !archiveUrl.empty())
+	const std::string releaseLabel = listing.tag.empty() ? std::string("untagged") : listing.tag;
+
+	if (result.archiveUrl.empty())
 	{
-		result.downloadName = debug ? exeName : archiveName;
-		result.downloadUrl = debug ? exeUrl : archiveUrl;
-		result.archive = !debug;
-		result.ok = true;
+		result.error = "The newest release (" + releaseLabel + ") does not carry a win64 zip. "
+			"The zip holds the DLLs the new exe needs, so attach it to the release and try again.";
 		return result;
 	}
 
-	if (!exeUrl.empty())
+	if (result.exeUrl.empty())
 	{
-		result.downloadName = exeName;
-		result.downloadUrl = exeUrl;
-		result.ok = true;
+		result.error = "The newest release (" + releaseLabel + ") does not carry " + wantedExe +
+			". Attach it to the release and try again.";
 		return result;
 	}
 
-	result.error = "The newest release (" +
-		(listing.tag.empty() ? std::string("untagged") : listing.tag) +
-		") does not carry " + result.assetName +
-		" or a win64 zip holding it. Attach it to the release.";
+	result.ok = true;
 	return result;
 }
 

@@ -58,7 +58,6 @@ public:
 	// Starts the pipeline on a worker thread. Does nothing while a build is already running.
 	void Start(const Options& options);
 
-	static std::string ExeNameFor(Configuration configuration);
 	static bool IsDebugBuild(const std::filesystem::path& exe);
 	void Cancel();
 	bool IsRunning() const { return running; }
@@ -80,6 +79,10 @@ private:
 
 	void Run(const Options& options);
 
+	// Fetches the release's win64 zip and unpacks it, so its DLLs can be compared with the
+	// folder Comet runs from.
+	bool DownloadReleasePackage();
+	// Fetches the release's exe for this build type, which is installed as Comet.exe.
 	bool DownloadReleaseExe();
 
 	bool PrepareToolchain();
@@ -88,6 +91,9 @@ private:
 	bool Download(const std::string& url, const std::filesystem::path& dest);
 	bool Extract(const std::filesystem::path& zip, const std::filesystem::path& dest);
 	bool InstallExe(const std::filesystem::path& newExe);
+	// Copies the DLLs a release's zip carries that the target folder does not have yet.
+	// The exe loads them at start, so a missing one stops it with 0xc000007b.
+	bool InstallLibraries(const std::filesystem::path& targetDir);
 	// Copies the assets a release's zip carries, so a version that needs new ones isn't
 	// installed with the old ones. Does nothing for a release that only carries an exe.
 	bool InstallAssets(const std::filesystem::path& targetDir);
@@ -117,6 +123,10 @@ private:
 	// When the release carries the whole win64 folder (a zip), this is that folder: its
 	// exe is installed and its assets are copied next to the running Comet.
 	std::filesystem::path packageRoot;
+	// What the release's exe asset is called and where it is fetched from; resolved with the zip.
+	std::string releaseTag;
+	std::string releaseExeName;
+	std::string releaseExeUrl;
 	std::string installedName;
 	bool installedInPlace = false;
 

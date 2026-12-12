@@ -267,8 +267,10 @@ namespace
 	// Risky fast dedup, off until the user asks for it for this session.
 	std::atomic<bool> g_riskyFastDedupe{ false };
 
-	// The smallest p such that the buffer is the same p bytes over and over, or 0 when it is not an
-	// exact repetition. This is the tile size the layer is built from.
+	// The smallest p such that the buffer is the same p bytes over and over, or 0 when it is not a
+	// repetition of at least two whole tiles. The window may start in the middle of a tile, so its
+	// length does not have to divide by the period; the bytes from p onward are compared to the
+	// bytes before them to prove the repetition.
 	size_t SmallestPeriod(const uint8_t* data, size_t size)
 	{
 		if (size < 2) return 0;
@@ -282,7 +284,12 @@ namespace
 		}
 
 		const size_t period = size - prefix[size - 1];
-		return (period > 0 && size % period == 0) ? period : 0;
+		if (period == 0 || period > size / 2) return 0;
+
+		// KMP only proves the prefix and suffix agree; this compares every byte, so a period that
+		// holds at both ends but breaks in the middle is rejected.
+		if (std::memcmp(data, data + period, size - period) != 0) return 0;
+		return period;
 	}
 
 	const uint8_t SIG_ZIP[] = { 'P', 'K', 0x03, 0x04 };
@@ -395,11 +402,23 @@ namespace
 		return ReadAll(*decoder, out, limit, error);
 	}
 
+	// The six magic bytes also occur inside compressed data, where a byte that happens to follow
+	// them is not a stream. An xz header ends in the CRC32 of its two flag bytes, so checking it
+	// tells a real stream from a false match.
+	bool IsXzStreamHeader(const uint8_t* data, size_t size)
+	{
+		if (size < 12 || std::memcmp(data, SIG_XZ, sizeof(SIG_XZ)) != 0) return false;
+
+		const uint32_t stored = (uint32_t)data[8] | ((uint32_t)data[9] << 8)
+			| ((uint32_t)data[10] << 16) | ((uint32_t)data[11] << 24);
+		return lzma_crc32(data + 6, 2, 0) == stored;
+	}
+
 	void FindXzHeaders(const uint8_t* data, size_t size, std::vector<size_t>& offsets)
 	{
-		for (size_t i = 0; i + sizeof(SIG_XZ) <= size; i++)
+		for (size_t i = 0; i + 12 <= size; i++)
 		{
-			if (std::memcmp(data + i, SIG_XZ, sizeof(SIG_XZ)) == 0)
+			if (IsXzStreamHeader(data + i, size - i))
 			{
 				offsets.push_back(i);
 				i += sizeof(SIG_XZ) - 1;
@@ -439,25 +458,45 @@ namespace
 			return false;
 		}
 
-		const size_t start = headers[1];
-		if (start < sizeof(SIG_XZ) || start + 64 > probe.size())
-		{
-			error = "The repeated cycle starts too close to the end of the probe.";
-			return false;
-		}
-
+		// A compressed block can hold a real xz header as a literal, so the first header after
+		// the preamble is not always the first cycle. Try each candidate until one makes the
+		// whole probe periodic; the true cycle is the first that does.
+		size_t start = 0;
 		size_t period = 0;
-		for (size_t at = start + 64; at + 64 <= probe.size(); at++)
+		for (size_t candidate = 1; candidate < headers.size(); candidate++)
 		{
-			if (std::memcmp(probe.data() + at, probe.data() + start, 64) == 0)
+			const size_t at = headers[candidate];
+			if (at < sizeof(SIG_XZ) || at + 64 > probe.size()) continue;
+
+			size_t found = 0;
+			for (size_t next = at + 64; next + 64 <= probe.size(); next++)
 			{
-				period = at - start;
-				break;
+				if (std::memcmp(probe.data() + next, probe.data() + at, 64) == 0)
+				{
+					found = next - at;
+					break;
+				}
 			}
+
+			// A cycle shorter than 64 bytes cannot be distinguished from the probe's own header.
+			if (found < 64 || at + found + 64 > probe.size()) continue;
+
+			bool periodic = true;
+			for (size_t pos = at; pos < probe.size() && periodic;)
+			{
+				const size_t chunk = std::min(found, probe.size() - pos);
+				if (std::memcmp(probe.data() + pos, probe.data() + at, chunk) != 0)
+					periodic = false;
+				pos += chunk;
+			}
+
+			if (!periodic) continue;
+			start = at;
+			period = found;
+			break;
 		}
 
-		// A cycle shorter than 64 bytes cannot be distinguished from the probe's own header.
-		if (period < 64 || start + period + 64 > probe.size())
+		if (period == 0)
 		{
 			error = "No complete repeated cycle was found in the probe.";
 			return false;
@@ -466,17 +505,6 @@ namespace
 		preamble.assign(probe.begin(), probe.begin() + (std::ptrdiff_t)start);
 		cycle.assign(probe.begin() + (std::ptrdiff_t)start,
 			probe.begin() + (std::ptrdiff_t)(start + period));
-
-		for (size_t pos = start; pos < probe.size();)
-		{
-			const size_t chunk = std::min(period, probe.size() - pos);
-			if (std::memcmp(probe.data() + pos, cycle.data(), chunk) != 0)
-			{
-				error = "The repeated region differs from its first cycle.";
-				return false;
-			}
-			pos += chunk;
-		}
 
 		uint64_t afterStart = probe.size() - start;
 		size_t offset = (size_t)(afterStart % period);
@@ -575,7 +603,8 @@ namespace
 	};
 
 	bool ReadEntryData(archive* a, const uint8_t* prefix, size_t prefixSize, int64_t declaredSize,
-		const std::atomic<bool>* cancel, std::vector<uint8_t>& out, std::string& error)
+		const std::atomic<bool>* cancel, std::vector<uint8_t>& out, std::string& error,
+		bool allowRisky, bool& proofFailed)
 	{
 		constexpr size_t RISKY_WINDOW = 2u << 20;
 
@@ -583,7 +612,7 @@ namespace
 
 		// A MIDI entry is never a layer to skip through, and without a declared size there is no
 		// "rest of the layer" to fill.
-		const bool useRiskyDedupe = g_riskyFastDedupe.load(std::memory_order_relaxed)
+		const bool useRiskyDedupe = allowRisky && g_riskyFastDedupe.load(std::memory_order_relaxed)
 			&& declaredSize > 0 && !IsMidiHeader(prefix, prefixSize);
 		bool riskyAttempted = false;
 
@@ -614,8 +643,9 @@ namespace
 			out.insert(out.end(), buffer, buffer + got);
 
 			// Risky fast dedup: a layer built as "header + one tile repeated" does not need to be
-			// decoded past the second tile. Nothing is guessed unless the rest of the layer's declared
-			// size divides exactly by the tile, which is the case the option is meant for.
+			// kept past the second tile. Before a single byte is assumed, the rest of the layer is
+			// read and compared with the tile; a layer that differs anywhere is not filled, and the
+			// caller reopens the file and reads it in full, so the notes can never change.
 			if (useRiskyDedupe && !riskyAttempted && out.size() >= RISKY_WINDOW * 3)
 			{
 				riskyAttempted = true;
@@ -623,22 +653,52 @@ namespace
 				const size_t tile = SmallestPeriod(out.data() + out.size() - RISKY_WINDOW, RISKY_WINDOW);
 				const uint64_t remaining = (uint64_t)declaredSize - (uint64_t)out.size();
 
-				if (tile >= 64 && remaining > 0 && remaining % tile == 0
-					&& (uint64_t)declaredSize <= budget)
+				if (tile >= 64 && remaining > 0 && (uint64_t)declaredSize <= budget)
 				{
-					const size_t filled = out.size();
 					const std::vector<uint8_t> pattern(out.end() - (std::ptrdiff_t)tile, out.end());
+					uint64_t checked = 0;
+					bool matches = true;
 
-					out.resize((size_t)declaredSize);
-					for (size_t at = filled; at < out.size(); at += tile)
-						std::memcpy(out.data() + at, pattern.data(), std::min(tile, out.size() - at));
+					while (matches)
+					{
+						if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) return false;
 
-					std::cout << "Layered DeDupe (risky): layer of " << declaredSize << " bytes repeats a "
-						<< tile << "-byte tile, so the last " << remaining << " bytes were assumed instead of "
-						<< "decoded." << std::endl;
+						const la_ssize_t got = archive_read_data(a, buffer, sizeof(buffer));
+						if (got == 0) break;
+						if (got < 0)
+						{
+							error = "The compressed layer ended unexpectedly.";
+							return false;
+						}
 
-					archive_read_data_skip(a);
-					return true;
+						for (size_t i = 0; i < (size_t)got; i++)
+						{
+							if (buffer[i] != pattern[(size_t)((checked + i) % tile)])
+							{
+								matches = false;
+								break;
+							}
+						}
+						checked += (uint64_t)got;
+					}
+
+					if (matches && checked == remaining)
+					{
+						const size_t filled = out.size();
+						out.resize((size_t)declaredSize);
+						for (size_t at = filled; at < out.size(); at += tile)
+							std::memcpy(out.data() + at, pattern.data(), std::min(tile, out.size() - at));
+
+						std::cout << "Layered DeDupe (verified): layer of " << declaredSize << " bytes repeats a "
+							<< tile << "-byte tile; every byte of the last " << remaining
+							<< " was checked before it was filled." << std::endl;
+						return true;
+					}
+
+					// The assumed tail is not a true repeat. Reading it again in full is the only way
+					// to know its real bytes, so the caller retries without the shortcut.
+					proofFailed = true;
+					return false;
 				}
 			}
 		}
@@ -649,8 +709,10 @@ namespace
 	// Walks the entries of an already-open archive and leaves the best MIDI candidate in `best`.
 	bool FindBestEntry(archive* a, const std::atomic<bool>* cancel,
 		std::atomic<uint64_t>* done, Candidate& best, std::string& error,
-		const std::string& preferredEntry)
+		const std::string& preferredEntry, bool allowRisky = true, bool* proofFailed = nullptr)
 	{
+		bool localProofFailed = false;
+		bool& failedProof = proofFailed != nullptr ? *proofFailed : localProofFailed;
 		archive_entry* entry = nullptr;
 
 		while (true)
@@ -735,13 +797,17 @@ namespace
 			candidate.nested = nested;
 
 			std::string readError;
-			if (!ReadEntryData(a, header, headerSize, declaredSize, cancel, candidate.data, readError))
+			if (!ReadEntryData(a, header, headerSize, declaredSize, cancel, candidate.data, readError,
+				allowRisky, failedProof))
 			{
 				if (cancel != nullptr && cancel->load(std::memory_order_relaxed))
 				{
 					error = "Loading canceled.";
 					return false;
 				}
+
+				// The repeat proof failed; the caller reopens the file and reads the layer in full.
+				if (failedProof) return false;
 
 				// A size refusal is final; only a damaged entry is worth skipping past.
 				if (!readError.empty())
@@ -781,14 +847,15 @@ namespace
 	}
 
 	ArchiveLoader::Result ExtractFromArchive(archive* a, const std::atomic<bool>* cancel,
-		std::atomic<uint64_t>* done, const std::string& preferredEntry = {})
+		std::atomic<uint64_t>* done, const std::string& preferredEntry = {},
+		bool allowRisky = true, bool* proofFailed = nullptr)
 	{
 		ArchiveLoader::Result result;
 
 		Candidate best;
 		std::string error;
 
-		if (!FindBestEntry(a, cancel, done, best, error, preferredEntry))
+		if (!FindBestEntry(a, cancel, done, best, error, preferredEntry, allowRisky, proofFailed))
 		{
 			result.error = error;
 			return result;
@@ -835,7 +902,8 @@ namespace
 
 			// The selection names the outer entry. Once inside it, the normal largest-MIDI choice
 			// applies again (a nested archive can contain several files).
-			ArchiveLoader::Result next = ExtractFromArchive(inner, cancel, nullptr);
+			ArchiveLoader::Result next = ExtractFromArchive(inner, cancel, nullptr, {}, allowRisky,
+				proofFailed);
 			archive_read_free(inner);
 
 			if (!next.ok)
@@ -1397,17 +1465,32 @@ ArchiveLoader::Result ArchiveLoader::Extract(const std::filesystem::path& path,
 	const uint64_t fileSize = FindVolumeSet(path).totalSize;
 	if (total != nullptr) total->store(fileSize, std::memory_order_relaxed);
 
-	archive* a = OpenArchiveFile(path, &result.error);
-	if (a == nullptr) return result;
-
-	result = ExtractFromArchive(a, cancel, done, preferredEntry);
-
-	// The reader consumed the outer file, so the bar is full even when we cancelled.
-	if (done != nullptr)
+	// The fast path verifies the repeated tail before it fills it. If the proof fails, the
+	// archive is reopened and read in full, so a wrong guess can never reach the MIDI.
+	bool allowRisky = true;
+	for (int attempt = 0; attempt < 2; attempt++)
 	{
-		done->store(fileSize, std::memory_order_relaxed);
+		result = Result{};
+		bool proofFailed = false;
+
+		archive* a = OpenArchiveFile(path, &result.error);
+		if (a == nullptr) return result;
+
+		result = ExtractFromArchive(a, cancel, done, preferredEntry, allowRisky, &proofFailed);
+
+		// The reader consumed the outer file, so the bar is full even when we cancelled.
+		if (done != nullptr)
+		{
+			done->store(fileSize, std::memory_order_relaxed);
+		}
+
+		archive_read_free(a);
+
+		if (!proofFailed) return result;
+
+		allowRisky = false;
+		if (done != nullptr) done->store(0, std::memory_order_relaxed);
 	}
 
-	archive_read_free(a);
 	return result;
 }
