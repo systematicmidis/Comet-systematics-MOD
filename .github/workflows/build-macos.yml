@@ -15,7 +15,7 @@ jobs:
   build:
     # A failed build commits its log to the branch, which would start the job again.
     if: ${{ !startsWith(github.event.head_commit.message, 'macOS build log') }}
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 120
 
     env:
@@ -52,6 +52,7 @@ jobs:
           cmake -G Ninja -B build -S . \
             -DCMAKE_BUILD_TYPE=Release \
             -DVCPKG_TARGET_TRIPLET=arm64-osx \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
             2>&1 | tee build.log
 
       - name: Build
