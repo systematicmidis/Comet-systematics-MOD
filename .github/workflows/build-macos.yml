@@ -31,6 +31,16 @@ jobs:
       - name: Install the command line tools and TBB
         run: |
           brew install ninja pkg-config autoconf automake libtool tbb
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      # vcpkg reads versions/baseline.json from the commit named in vcpkg.json. The submodule
+      # is checked out shallow, so that commit is not in its history yet.
+      - name: Fetch the vcpkg baseline
+        run: |
+          git -C external/vcpkg fetch --unshallow origin || true
+          git -C external/vcpkg fetch origin '+refs/heads/*:refs/remotes/origin/*' || true
+          git -C external/vcpkg cat-file -e e55144c5a465b53bc71bd0b59111ea0b8bb039a5^{commit} \
+            && echo "vcpkg baseline commit is present"
 
       # vcpkg builds every dependency from source. The downloads and the binary cache make a
       # later run much faster, so they are kept between runs.
@@ -51,6 +61,7 @@ jobs:
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           cmake -G Ninja -B build -S . \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_MAKE_PROGRAM="$(brew --prefix)/bin/ninja" \
             -DVCPKG_TARGET_TRIPLET=arm64-osx \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             2>&1 | tee build.log
