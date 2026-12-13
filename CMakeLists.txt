@@ -77,6 +77,13 @@ find_package(miniz CONFIG REQUIRED)
 # package config, so locate them directly.
 find_path(LIBARCHIVE_INCLUDE_DIR NAMES archive.h REQUIRED)
 find_library(LIBARCHIVE_LIBRARY NAMES archive libarchive REQUIRED)
+if(APPLE)
+    # macOS ships libarchive. The vcpkg port is a static library that needs every codec it was
+    # built against on the link line; the system library has the same API and needs no extra
+    # flags, so it is preferred here. The header stays the one found above.
+    find_library(LIBARCHIVE_LIBRARY NAMES archive PATHS /usr/lib NO_DEFAULT_PATH)
+    message(STATUS "Comet: linking the system libarchive (${LIBARCHIVE_LIBRARY})")
+endif()
 # The archive reader decodes nested .xz layers through liblzma directly.
 find_package(liblzma CONFIG REQUIRED)
 
@@ -142,6 +149,10 @@ endif()
 target_include_directories(nfd PUBLIC
     ${nfd_SOURCE_DIR}/src/include
 )
+if(APPLE)
+    # nfd_cocoa.m talks to AppKit directly and to UTType for the newer filters.
+    target_link_libraries(nfd PUBLIC "-framework AppKit" "-framework UniformTypeIdentifiers")
+endif()
 
 FetchContent_Declare(
     imgui_knobs

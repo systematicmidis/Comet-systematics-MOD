@@ -169,8 +169,11 @@ void UpdateDialog::DrawContent()
 		}
 
 		// Shown either way: the release's prebuilt build is useful even when this copy is
-		// already the newest version.
+		// already the newest version. macOS has no prebuilt asset to install, so the section
+		// is hidden there.
+#if !defined(__APPLE__)
 		DrawBuildSection();
+#endif
 	}
 
 	ImGui::Spacing();

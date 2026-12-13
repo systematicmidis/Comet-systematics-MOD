@@ -1,5 +1,10 @@
 #include "UpdateBuilder.h"
 
+#if defined(_WIN32)
+// The updater installs a release exe over the running one: it finds the Visual Studio toolchain,
+// runs cmake/cl in a hidden process and swaps Comet.exe. None of that exists on macOS, where a
+// build is made by hand, so the file compiles to a stub there instead.
+
 #include <archive.h>
 #include <archive_entry.h>
 #include <curl/curl.h>
@@ -1119,4 +1124,104 @@ void UpdateBuilder::CleanWorkFiles()
 	std::filesystem::remove_all(workRoot / "src", ec);
 	std::filesystem::remove(workRoot / "release.zip", ec);
 }
+
+#else // not _WIN32
+
+#include <chrono>
+#if defined(__APPLE__)
+#include <cstdint>
+#include <mach-o/dyld.h>
+#endif
+
+// The same API, with nothing to install: every release asset is a Windows build.
+
+std::shared_ptr<UpdateBuilder> UpdateBuilder::Create()
+{
+	return std::shared_ptr<UpdateBuilder>(new UpdateBuilder());
+}
+
+const char* UpdateBuilder::StageName(Stage stage)
+{
+	switch (stage)
+	{
+	case Stage::Idle: return "Idle";
+	case Stage::Resolving: return "Looking up the newest commit";
+	case Stage::Downloading: return "Downloading";
+	case Stage::Extracting: return "Unpacking the source";
+	case Stage::Configuring: return "Configuring the build";
+	case Stage::Building: return "Compiling Comet";
+	case Stage::Installing: return "Installing the new exe";
+	case Stage::Done: return "Finished";
+	case Stage::Failed: return "Build failed";
+	case Stage::Cancelled: return "Cancelled";
+	}
+
+	return "Unknown";
+}
+
+UpdateBuilder::Status UpdateBuilder::GetStatus() const
+{
+	Status status;
+	status.stage = stage.load();
+	status.progress = -1.0f;
+
+	std::lock_guard lock(mutex);
+	status.message = message;
+	status.error = error;
+	return status;
+}
+
+std::filesystem::path UpdateBuilder::GetRunningExePath()
+{
+#if defined(__APPLE__)
+	char buffer[4096];
+	uint32_t size = sizeof(buffer);
+	if (_NSGetExecutablePath(buffer, &size) == 0)
+		return std::filesystem::path(buffer);
+#endif
+	return {};
+}
+
+std::filesystem::path UpdateBuilder::GetWorkRoot()
+{
+	std::error_code ec;
+	const std::filesystem::path temp = std::filesystem::temp_directory_path(ec);
+	if (ec)
+		return {};
+
+	return temp / "CometUpdate";
+}
+
+void UpdateBuilder::RemoveStaleInstall()
+{
+}
+
+void UpdateBuilder::Start(const Options& options)
+{
+	(void)options;
+
+	std::lock_guard lock(mutex);
+	stage = Stage::Failed;
+	error = "The updater installs Windows builds only. To update this Mac copy, build the "
+		"macos-port branch again.";
+	message = error;
+}
+
+void UpdateBuilder::Cancel()
+{
+}
+
+bool UpdateBuilder::IsDebugBuild(const std::filesystem::path& exe)
+{
+	const std::string name = exe.filename().string();
+	std::string lower;
+	lower.reserve(name.size());
+
+	for (char c : name)
+		lower.push_back(c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c);
+
+	return lower.find("debug") != std::string::npos;
+}
+
+#endif
 
