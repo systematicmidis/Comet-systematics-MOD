@@ -151,6 +151,15 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(imgui_knobs)
 
+# The bundle version comes from Comet.h, so the app and the Info.plist never disagree.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/Comet.h" _comet_version_line REGEX "#define +COMET_VERSION")
+string(REGEX MATCH "\"([^\"]*)\"" _comet_version_match "${_comet_version_line}")
+if(CMAKE_MATCH_1)
+    set(COMET_VERSION_STRING "${CMAKE_MATCH_1}")
+else()
+    set(COMET_VERSION_STRING "0.0.0")
+endif()
+
 add_executable(Comet
     # --- Root / entry point -------------------------------------------------
     "Comet.cpp"
@@ -303,6 +312,41 @@ add_executable(Comet
     ColorPalette/ColorPaletteList.cpp
   "App/UI/Layout/ForumLayout.cpp" "U32Vec.h" "App/Localization/Localization.cpp" "IO/MappedFile.cpp" "App/WindowSystem.cpp")
 
+# macOS ships a .app bundle instead of a bare binary: Finder needs the Info.plist, and the
+# bundle is what gets zipped and handed to testers. $<TARGET_FILE_DIR:Comet> inside a bundle is
+# Comet.app/Contents/MacOS, which is the folder the app already treats as its working directory,
+# so the existing "assets is next to the executable" rule keeps working without changes.
+if(APPLE)
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum macOS version" FORCE)
+    endif()
+
+    set_target_properties(Comet PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME "Comet"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.systematics.comet"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${COMET_VERSION_STRING}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${COMET_VERSION_STRING}"
+        MACOSX_BUNDLE_ICON_FILE "Comet.icns"
+    )
+
+    # macOS caps OpenGL at 4.1 and marks it deprecated. Both are expected here, so the
+    # deprecation warnings are noise.
+    target_compile_definitions(Comet PRIVATE GL_SILENCE_DEPRECATION)
+
+    if(EXISTS "${CMAKE_SOURCE_DIR}/assets/icons/Comet.icns")
+        add_custom_command(TARGET Comet POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Comet>/../Resources"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_SOURCE_DIR}/assets/icons/Comet.icns"
+                "$<TARGET_FILE_DIR:Comet>/../Resources/Comet.icns"
+        )
+    endif()
+
+    message(STATUS "Comet: building a macOS app bundle, version ${COMET_VERSION_STRING}")
+endif()
+
 # The updater's default source is the Systematics MOD repository in this build.
 target_compile_definitions(Comet PRIVATE COMET_MOD_BUILD)
 
@@ -424,6 +468,13 @@ if(NOT WIN32)
     find_package(TBB QUIET)
     if(TBB_FOUND)
         target_link_libraries(Comet PRIVATE TBB::tbb)
+    elseif(APPLE)
+        # Apple's libc++ implements the parallel algorithms in <execution> on top of TBB, and
+        # the standard headers include TBB headers directly, so both the library and its
+        # include folder are required.
+        message(FATAL_ERROR
+            "TBB was not found. Comet uses std::execution parallel algorithms, which need TBB "
+            "on macOS. Install it with: brew install tbb")
     else()
         target_link_libraries(Comet PRIVATE tbb)
     endif()

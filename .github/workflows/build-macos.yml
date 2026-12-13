@@ -1,0 +1,106 @@
+name: Build (macOS)
+
+# Builds the macOS port of Comet and attaches a zipped Comet.app to the run.
+# The branch push starts it, so a tester can download the app from the Actions page.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["macos-port"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # A failed build commits its log to the branch, which would start the job again.
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: macos-14
+    timeout-minutes: 120
+
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/external/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
+      VCPKG_FORCE_SYSTEM_BINARIES: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Install the command line tools and TBB
+        run: |
+          brew install ninja pkg-config autoconf automake libtool tbb
+
+      # vcpkg builds every dependency from source. The downloads and the binary cache make a
+      # later run much faster, so they are kept between runs.
+      - name: Cache vcpkg
+        uses: actions/cache@v4
+        with:
+          path: |
+            .vcpkg-cache
+            external/vcpkg/downloads
+            external/vcpkg/installed
+          key: vcpkg-macos-${{ runner.arch }}-${{ hashFiles('vcpkg.json', '.gitmodules') }}
+          restore-keys: |
+            vcpkg-macos-${{ runner.arch }}-
+
+      - name: Configure
+        run: |
+          set -o pipefail
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          cmake -G Ninja -B build -S . \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVCPKG_TARGET_TRIPLET=arm64-osx \
+            2>&1 | tee build.log
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build -- -k 0 2>&1 | tee -a build.log
+
+      - name: Package the app
+        run: |
+          ls -la build/Comet.app/Contents/MacOS
+          ditto -c -k --keepParent build/Comet.app "Comet-macOS-${{ runner.arch }}.zip"
+          shasum -a 256 "Comet-macOS-${{ runner.arch }}.zip" | tee SHA256SUMS-macos.txt
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Comet-macOS-${{ runner.arch }}
+          path: |
+            Comet-macOS-${{ runner.arch }}.zip
+            SHA256SUMS-macos.txt
+          if-no-files-found: error
+
+      # Without a token there is no way to read the job log from outside GitHub, so a failed
+      # build leaves the compiler output on the branch itself.
+      - name: Publish the build log on failure
+        if: failure()
+        continue-on-error: true
+        run: |
+          {
+            echo "# macOS build log"
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo '```'
+            grep -E "error:|FAILED:|CMake Error|fatal error|ld: " build.log | head -400 || true
+            echo '```'
+            echo
+            echo '## Last 3000 lines'
+            echo '```'
+            tail -3000 build.log || true
+            echo '```'
+          } > macos-build.log
+
+          git config user.name "Comet macOS build"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f macos-build.log
+          git commit -m "macOS build log from run ${{ github.run_id }} [skip ci]" || exit 0
+          git push

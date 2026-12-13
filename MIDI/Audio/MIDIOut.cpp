@@ -303,34 +303,51 @@ void MIDIOut::SendEvent(uint32_t msg)
 #else
 
 #include <dlfcn.h>
-#include <unistd.h>
 #include <climits>
 #include <string>
+
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <cstdint>
+#else
+#include <unistd.h>
+#endif
 
 typedef void (*KDMAPI_Init)();
 typedef void (*KDMAPI_Terminate)();
 typedef void (*KDMAPI_Send)(uint32_t msg);
 
+#if defined(__APPLE__)
+#define OMNI_LIBRARY "libOmniMIDI.dylib"
+#else
+#define OMNI_LIBRARY "libOmniMIDI.so"
+#endif
+
 static void* LoadOmniMIDI()
 {
 	// try the standard library search path before fallback
-	void* handle = dlopen("libOmniMIDI.so", RTLD_NOW | RTLD_LOCAL);
+	void* handle = dlopen(OMNI_LIBRARY, RTLD_NOW | RTLD_LOCAL);
 	if (handle)
 		return handle;
 
-	// fall back to current directory
+	// fall back to the folder the executable lives in
+	std::string directory;
+#if defined(__APPLE__)
+	char buffer[PATH_MAX];
+	uint32_t length = sizeof(buffer);
+	if (_NSGetExecutablePath(buffer, &length) == 0)
+		directory = buffer;
+#else
 	char buffer[PATH_MAX];
 	ssize_t count = readlink("/proc/self/exe", buffer, PATH_MAX - 1);
 	if (count > 0)
-	{
-		std::string path(buffer, count);
-		size_t slash = path.find_last_of('/');
-		if (slash != std::string::npos)
-		{
-			path = path.substr(0, slash + 1) + "libOmniMIDI.so";
-			handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-		}
-	}
+		directory.assign(buffer, (size_t)count);
+#endif
+
+	size_t slash = directory.find_last_of('/');
+	if (slash != std::string::npos)
+		handle = dlopen((directory.substr(0, slash + 1) + OMNI_LIBRARY).c_str(), RTLD_NOW | RTLD_LOCAL);
+
 	return handle;
 }
 
@@ -342,13 +359,13 @@ void MIDIOut::Initialize(const std::string& requested)
 	lastError.clear();
 	deviceName = requested.empty() ? "OmniMIDI (KDMAPI)" : requested;
 
-	logger.Info("Loading MIDI out backend (libOmniMIDI.so)");
+	logger.Info("Loading MIDI out backend ({})", OMNI_LIBRARY);
 	handle = LoadOmniMIDI();
 	if (!handle)
 	{
-		lastError = "libOmniMIDI.so is not installed.";
+		lastError = std::string(OMNI_LIBRARY) + " is not installed.";
 		const char* dlError = dlerror();
-		logger.Error("Failed to load libOmniMIDI.so: {}", dlError != nullptr ? dlError : "<no dlerror message>");
+		logger.Error("Failed to load {}: {}", OMNI_LIBRARY, dlError != nullptr ? dlError : "<no dlerror message>");
 		return;
 	}
 
@@ -358,8 +375,8 @@ void MIDIOut::Initialize(const std::string& requested)
 
 	if (!init || !sendDirectData || !terminateStream)
 	{
-		lastError = "libOmniMIDI.so is missing the functions Comet needs.";
-		logger.Error("libOmniMIDI.so is missing KDMAPI symbols (InitStream={}, SendDirectData={}, TerminateStream={})",
+		lastError = std::string(OMNI_LIBRARY) + " is missing the functions Comet needs.";
+		logger.Error("{} is missing KDMAPI symbols (InitStream={}, SendDirectData={}, TerminateStream={})", OMNI_LIBRARY,
 			init != nullptr, sendDirectData != nullptr, terminateStream != nullptr);
 		dlclose(handle);
 		handle = nullptr;

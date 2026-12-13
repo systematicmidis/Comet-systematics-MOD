@@ -363,6 +363,15 @@ UpdateChecker::UpdateCheckResult UpdateChecker::CheckForUpdate(Source source)
 	const SourceInfo& info = GetSourceInfo(source);
 	std::cout << "Update check begin (" << info.repo << " @ " << info.branch << ")." << std::endl;
 
+#if defined(__APPLE__)
+	// Every release asset is a Windows build: Comet-Release.exe inside a win64 zip. Offering it
+	// here would download a program this Mac cannot run, so the check reports nothing new.
+	UpdateCheckResult unsupported;
+	unsupported.status = UP_TO_DATE;
+	unsupported.detail = "This macOS build does not update itself.";
+	return unsupported;
+#endif
+
 	try
 	{
 #pragma region Github commit retrieval

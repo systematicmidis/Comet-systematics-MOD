@@ -12,6 +12,28 @@
 #include <sstream>
 #include <optional>
 
+// Every shader in Comet is written for GLSL 3.30. macOS exposes OpenGL 4.1 at most, and its
+// compiler rejects 3.30 outright, so the version line is replaced with the one that context
+// accepts. 3.30 and 4.10 core are close enough that the shader bodies compile unchanged.
+static std::string AdjustShaderVersion(const char* source)
+{
+	std::string text(source != nullptr ? source : "");
+
+#if defined(__APPLE__)
+	const std::string header = "#version 410 core\n";
+	if (text.rfind("#version", 0) != 0)
+		return header + text;
+
+	const size_t lineEnd = text.find('\n');
+	if (lineEnd == std::string::npos)
+		return header;
+
+	return header + text.substr(lineEnd + 1);
+#else
+	return text;
+#endif
+}
+
 static std::optional<std::string> ReadFile(const std::string& path)
 {
 	std::ifstream fileStream(path.c_str(), std::ios::in | std::ios::binary);
@@ -116,8 +138,13 @@ std::unique_ptr<ShaderProgram> ShaderProgram::Create(const char* vertSrc, const 
 {
 	std::cout << "---- Compiling Vertex Shader ----" << std::endl;
 
+	const std::string vertexSource = AdjustShaderVersion(vertSrc);
+	const std::string fragmentSource = AdjustShaderVersion(fragSrc);
+	const char* vertexCode = vertexSource.c_str();
+	const char* fragmentCode = fragmentSource.c_str();
+
 	GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
-	glShaderSource(vertexShader, 1, &vertSrc, nullptr);
+	glShaderSource(vertexShader, 1, &vertexCode, nullptr);
 	glCompileShader(vertexShader);
 	if (!CheckShaderCompile(vertexShader))
 	{
@@ -128,7 +155,7 @@ std::unique_ptr<ShaderProgram> ShaderProgram::Create(const char* vertSrc, const 
 
 	std::cout << "---- Compiling Fragment Shader ----" << std::endl;
 	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-	glShaderSource(fragmentShader, 1, &fragSrc, nullptr);
+	glShaderSource(fragmentShader, 1, &fragmentCode, nullptr);
 	glCompileShader(fragmentShader);
 	if (!CheckShaderCompile(fragmentShader))
 	{
