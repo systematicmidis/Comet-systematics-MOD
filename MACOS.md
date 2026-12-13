@@ -23,6 +23,16 @@ This branch is the macOS port of the Systematics MOD build. It builds a `Comet.a
   Maestro engine in Settings > Audio.
 - **No self-update.** Help > Check for Updates reports that this build does not update.
 
+## Download a ready build
+
+Every push to this branch builds the app on GitHub's arm64 macOS runner. The newest
+successful run has `Comet-macOS-ARM64.zip` under **Artifacts**:
+
+https://github.com/systematicmidis/Comet-systematics-MOD/actions/workflows/build-macos.yml
+
+Unzip it and move `Comet.app` to Applications. The artifact needs a GitHub sign-in to
+download; nothing else on this page does.
+
 ## Build it yourself
 
 ```sh

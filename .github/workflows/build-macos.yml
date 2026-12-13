@@ -13,8 +13,9 @@ permissions:
 
 jobs:
   build:
-    # A failed build commits its log to the branch, which would start the job again.
-    if: ${{ !startsWith(github.event.head_commit.message, 'macOS build log') }}
+    # A failed build commits its log to the branch, and a docs commit needs no build; both
+    # would start the job again or waste a runner.
+    if: ${{ !startsWith(github.event.head_commit.message, 'macOS build log') && !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: macos-15
     timeout-minutes: 120
 
