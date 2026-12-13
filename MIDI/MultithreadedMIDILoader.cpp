@@ -6,15 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <exception>
-#include <execution>
 
-// Apple's libc++ ships <execution> without a parallel backend, so only seq exists there. The
-// sorts below run in order on macOS and in parallel everywhere else.
-#if defined(__APPLE__)
-#define COMET_PAR_POLICY std::execution::seq
-#else
-#define COMET_PAR_POLICY std::execution::par
-#endif
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -23,6 +15,7 @@
 #include <unordered_map>
 #include "IO/ArchiveLoader.h"
 #include "Sequence/SequenceFuncs.h"
+#include "Sequence/SequenceOps.h"
 #include "TempoMap.h"
 #include "IO/BufferedByteReader.h"
 #include "Utils.h"
@@ -640,8 +633,10 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 	SetName("Starting event preprocessing");
 	auto& tempos = seq->tempos;
 	auto& timeSignatures = seq->timeSignatures;
-	std::sort(COMET_PAR_POLICY, tempos.begin(), tempos.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
-	std::sort(COMET_PAR_POLICY, timeSignatures.begin(), timeSignatures.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+	// These go through SequenceOps: it is the one translation unit that knows about the parallel
+	// algorithms, which macOS does not have.
+	SequenceOps::SortByTick(tempos);
+	SequenceOps::SortByTick(timeSignatures);
 
 	// handle edge cases for tempos
 	if (tempos.empty())
