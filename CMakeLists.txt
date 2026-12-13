@@ -81,11 +81,13 @@ find_package(miniz CONFIG REQUIRED)
 find_path(LIBARCHIVE_INCLUDE_DIR NAMES archive.h REQUIRED)
 find_library(LIBARCHIVE_LIBRARY NAMES archive libarchive REQUIRED)
 if(APPLE)
-    # macOS ships libarchive. The vcpkg port is a static library that needs every codec it was
-    # built against on the link line; the system library has the same API and needs no extra
-    # flags, so it is preferred here. The header stays the one found above.
-    find_library(LIBARCHIVE_LIBRARY NAMES archive PATHS /usr/lib NO_DEFAULT_PATH)
-    message(STATUS "Comet: linking the system libarchive (${LIBARCHIVE_LIBRARY})")
+    # The vcpkg port is a static library that needs bzip2, lz4, zstd, lzma and zlib on the link
+    # line. macOS ships libarchive itself, with the same API, so the linker is asked for that
+    # one by name and the codecs come with it. The vcpkg header found above is compatible.
+    set(COMET_ARCHIVE_LINK "-larchive")
+    message(STATUS "Comet: linking the system libarchive")
+else()
+    set(COMET_ARCHIVE_LINK "${LIBARCHIVE_LIBRARY}")
 endif()
 # The archive reader decodes nested .xz layers through liblzma directly.
 find_package(liblzma CONFIG REQUIRED)
@@ -402,7 +404,7 @@ target_link_libraries(Comet PRIVATE
     glfw
     OpenGL::GL
     yaml-cpp::yaml-cpp
-    ${LIBARCHIVE_LIBRARY}
+    ${COMET_ARCHIVE_LINK}
     liblzma::liblzma
     glm::glm
     miniz::miniz

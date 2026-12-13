@@ -50,7 +50,7 @@ jobs:
           path: |
             .vcpkg-cache
             external/vcpkg/downloads
-            external/vcpkg/installed
+            build/vcpkg_installed
           key: vcpkg-macos-${{ runner.arch }}-${{ hashFiles('vcpkg.json', '.gitmodules') }}
           restore-keys: |
             vcpkg-macos-${{ runner.arch }}-
