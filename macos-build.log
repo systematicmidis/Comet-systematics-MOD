@@ -1,0 +1,93 @@
+# macOS build log
+
+Run: https://github.com/systematicmidis/Comet-systematics-MOD/actions/runs/49120349610
+
+```
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+CMake Error at external/vcpkg/scripts/buildsystems/vcpkg.cmake:1002 (message):
+CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool.
+CMake Error: CMAKE_C_COMPILER not set, after EnableLanguage
+CMake Error: CMAKE_CXX_COMPILER not set, after EnableLanguage
+```
+
+## Last 3000 lines
+```
+-- Bootstrapping vcpkg before install
+-- Bootstrapping vcpkg before install - done
+-- Running vcpkg install
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for curl
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for glfw3
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for glm
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for imgui
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for libarchive
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for miniz
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for nlohmann-json
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for rtmidi
+error: while checking out baseline from commit 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5', failed to `git show` versions/baseline.json. This may be fixed by fetching commits with `git fetch`.
+error: /opt/homebrew/bin/git --git-dir=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git --work-tree=/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/.git -c core.autocrlf=false show e55144c5a465b53bc71bd0b59111ea0b8bb039a5:versions/baseline.json failed with exit code 128
+fatal: path 'versions/baseline.json' exists on disk, but not in 'e55144c5a465b53bc71bd0b59111ea0b8bb039a5'
+while checking out baseline e55144c5a465b53bc71bd0b59111ea0b8bb039a5
+while loading baseline version for yaml-cpp
+-- Running vcpkg install - failed
+CMake Error at external/vcpkg/scripts/buildsystems/vcpkg.cmake:1002 (message):
+  vcpkg install failed.  See logs for more information:
+  /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg-manifest-install.log
+Call Stack (most recent call first):
+  /opt/homebrew/share/cmake/Modules/CMakeDetermineSystem.cmake:154 (include)
+  CMakeLists.txt:15 (project)
+
+
+CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool.
+CMake Error: CMAKE_C_COMPILER not set, after EnableLanguage
+CMake Error: CMAKE_CXX_COMPILER not set, after EnableLanguage
+-- Configuring incomplete, errors occurred!
+```
