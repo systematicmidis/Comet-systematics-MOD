@@ -1,49 +1,17 @@
 # macOS build log
 
-Run: https://github.com/systematicmidis/Comet-systematics-MOD/actions/runs/49121051565
+Run: https://github.com/systematicmidis/Comet-systematics-MOD/actions/runs/49124158422
 
 ```
-FAILED: [code=1] CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:78:24: error: assigning to 'size_t *' (aka 'unsigned long *') from incompatible type 'void *'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:92:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:147:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:232:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:272:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-FAILED: [code=1] CMakeFiles/Comet.dir/Utils.cpp.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:160:30: error: call to deleted function 'from_chars'
 FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:635:28: error: no member named 'par_unseq' in namespace 'std::execution'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:636:28: error: no member named 'par_unseq' in namespace 'std::execution'
-FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:143:41: error: no member named 'thread' in namespace 'std'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:226:26: error: no member named 'thread' in namespace 'std'; did you mean 'fread'?
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:226:21: error: template argument for template type parameter must be a type
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:310:26: error: no member named 'thread' in namespace 'std'; did you mean 'fread'?
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:310:21: error: template argument for template type parameter must be a type
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:419:26: error: no member named 'thread' in namespace 'std'; did you mean 'fread'?
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:419:21: error: template argument for template type parameter must be a type
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:643:12: error: no member named 'seq' in namespace 'std::execution'
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:644:12: error: no member named 'seq' in namespace 'std::execution'
 FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:18:33: error: no member named 'par_unseq' in namespace 'std::execution'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:28:29: error: no member named 'par_unseq' in namespace 'std::execution'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:34:29: error: no member named 'par_unseq' in namespace 'std::execution'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:43:33: error: no member named 'par' in namespace 'std::execution'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:54:33: error: no member named 'par' in namespace 'std::execution'
-FAILED: [code=1] CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:371:18: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:372:18: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:375:13: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:376:16: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:377:16: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:378:13: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:569:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:570:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:573:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:576:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:580:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:585:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-FAILED: [code=1] CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Telemetry/CrashReporter.cpp:1899:36: error: use of undeclared identifier 'GetCurrentThreadId'
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Telemetry/CrashReporter.cpp:1939:36: error: use of undeclared identifier 'GetCurrentThreadId'
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:26:17: error: no member named 'seq' in namespace 'std::execution'
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:36:13: error: no member named 'seq' in namespace 'std::execution'
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:42:13: error: no member named 'seq' in namespace 'std::execution'
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:51:17: error: no member named 'seq' in namespace 'std::execution'
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:62:17: error: no member named 'seq' in namespace 'std::execution'
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a'
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
@@ -141,6 +109,151 @@ ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libg
 
 ## Last 3000 lines
 ```
+Successfully downloaded facebook-zstd-v1.5.7.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/facebook-zstd-v1.5.7.tar.gz
+-- Applying patch no-static-suffix.patch
+-- Applying patch fix-emscripten-and-clang-cl.patch
+-- Applying patch fix-windows-rc-compile.patch
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/zstd/src/v1.5.7-bb6cae2b2e.clean
+-- Configuring arm64-osx
+-- Building arm64-osx-dbg
+-- Building arm64-osx-rel
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/zstd_arm64-osx/lib/pkgconfig/libzstd.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/zstd_arm64-osx/debug/lib/pkgconfig/libzstd.pc
+-- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/zstd_arm64-osx/share/zstd/usage
+-- Performing post-build validation
+Starting submission of zstd:arm64-osx@1.5.7 to 1 binary cache(s) in the background
+Elapsed time to handle zstd:arm64-osx: 15 s
+Completed submission of imgui[core,docking-experimental,glfw-binding,opengl3-binding]:arm64-osx@1.92.8#1 to 1 binary cache(s) in 425 ms
+Installing 11/22 vcpkg-make:arm64-osx@2026-07-09...
+vcpkg-make:arm64-osx@2026-07-09 package ABI: d2f3c97d8cb9571b987ce2e4cff94585e0d3594bb23bf2f00b1def01d76f0657
+Building vcpkg-make:arm64-osx@2026-07-09...
+Downloading automake-1.17.tar.gz, trying https://ftpmirror.gnu.org/gnu/automake/automake-1.17.tar.gz
+Successfully downloaded automake-1.17.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/automake-1.17.tar.gz
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/vcpkg-make/src/automake-1-c362683103.clean
+-- Getting CMake variables for arm64-osx
+-- Loading CMake variables from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/vcpkg-make/cmake-get-vars_C_CXX-arm64-osx.cmake.log
+-- arm64-osx autotools triplet: aarch64-apple-darwin (from vcpkg)
+-- Performing post-build validation
+Starting submission of vcpkg-make:arm64-osx@2026-07-09 to 1 binary cache(s) in the background
+Elapsed time to handle vcpkg-make:arm64-osx: 2.5 s
+Completed submission of zstd:arm64-osx@1.5.7 to 1 binary cache(s) in 229 ms
+Installing 12/22 libiconv:arm64-osx@1.19...
+libiconv:arm64-osx@1.19 package ABI: 1fc8420b45eef454bcb2255b1d0ea098de50c119576be758e9a8bd9ca6264034
+Building libiconv:arm64-osx@1.19...
+-- Not building GNU libiconv.
+-- Skipping post-build validation due to VCPKG_POLICY_EMPTY_PACKAGE
+Starting submission of libiconv:arm64-osx@1.19 to 1 binary cache(s) in the background
+Elapsed time to handle libiconv:arm64-osx: 28.3 ms
+Completed submission of vcpkg-make:arm64-osx@2026-07-09 to 1 binary cache(s) in 10.3 ms
+Installing 13/22 libxml2[core,iconv,zlib]:arm64-osx@2.15.3...
+libxml2[core,iconv,zlib]:arm64-osx@2.15.3 package ABI: 3fc18e19aef5de18e1e3a51fce914e33e7efe82952c3fb05ef1d3fc5a9eb4436
+Building libxml2[core,iconv,zlib]:arm64-osx@2.15.3...
+Downloading https://github.com/GNOME/libxml2/archive/v2.15.3.tar.gz -> GNOME-libxml2-v2.15.3.tar.gz
+Successfully downloaded GNOME-libxml2-v2.15.3.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/GNOME-libxml2-v2.15.3.tar.gz
+-- Applying patch cxx-for-icu.diff
+-- Applying patch disable-xml2-config.diff
+-- Applying patch fix_cmakelist.patch
+-- Applying patch fix_ios_compilation.patch
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/libxml2/src/v2.15.3-bfc57cf8fe.clean
+-- Configuring arm64-osx
+-- Building arm64-osx-dbg
+-- Building arm64-osx-rel
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/libxml2_arm64-osx/lib/pkgconfig/libxml-2.0.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/libxml2_arm64-osx/debug/lib/pkgconfig/libxml-2.0.pc
+-- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/libxml2_arm64-osx/share/libxml2/copyright
+-- Performing post-build validation
+Starting submission of libxml2[core,iconv,zlib]:arm64-osx@2.15.3 to 1 binary cache(s) in the background
+Elapsed time to handle libxml2:arm64-osx: 8.8 s
+Completed submission of libiconv:arm64-osx@1.19 to 1 binary cache(s) in 11.3 ms
+Installing 14/22 liblzma:arm64-osx@5.8.3...
+liblzma:arm64-osx@5.8.3 package ABI: 228f33973f31e86c0c7e3732a4566a328713550e5b46fb6f001b51e2e14b1662
+Building liblzma:arm64-osx@5.8.3...
+Downloading https://github.com/tukaani-project/xz/archive/v5.8.3.tar.gz -> tukaani-project-xz-v5.8.3.tar.gz
+Successfully downloaded tukaani-project-xz-v5.8.3.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/tukaani-project-xz-v5.8.3.tar.gz
+-- Applying patch build-tools.patch
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/liblzma/src/v5.8.3-6de1f0384d.clean
+-- Configuring arm64-osx
+CMake Warning at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/share/vcpkg-cmake/vcpkg_cmake_configure.cmake:346 (message):
+  The following variables are not used in CMakeLists.txt:
+
+      XZ_SANDBOX
+
+  Please recheck them and remove the unnecessary options from the
+  `vcpkg_cmake_configure` call.
+
+  If these options should still be passed for whatever reason, please use the
+  `MAYBE_UNUSED_VARIABLES` argument.
+Call Stack (most recent call first):
+  buildtrees/versioning_/versions/liblzma/ae94eaf58eb64ce5b0dfba7769095c43c6c65d71/portfile.cmake:26 (vcpkg_cmake_configure)
+  scripts/ports.cmake:209 (include)
+
+
+-- Building arm64-osx-dbg
+-- Building arm64-osx-rel
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/liblzma_arm64-osx/lib/pkgconfig/liblzma.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/liblzma_arm64-osx/debug/lib/pkgconfig/liblzma.pc
+-- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/liblzma_arm64-osx/share/liblzma/copyright
+-- Performing post-build validation
+Starting submission of liblzma:arm64-osx@5.8.3 to 1 binary cache(s) in the background
+Elapsed time to handle liblzma:arm64-osx: 15 s
+Completed submission of libxml2[core,iconv,zlib]:arm64-osx@2.15.3 to 1 binary cache(s) in 305 ms
+Installing 15/22 lz4:arm64-osx@1.10.0...
+lz4:arm64-osx@1.10.0 package ABI: a42fdf4a39824a3a4f4d0e034fe6979dc5a17b961bd40d79b3e7c64d29110e51
+Building lz4:arm64-osx@1.10.0...
+Downloading https://github.com/lz4/lz4/archive/v1.10.0.tar.gz -> lz4-lz4-v1.10.0.tar.gz
+Successfully downloaded lz4-lz4-v1.10.0.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/lz4-lz4-v1.10.0.tar.gz
+-- Applying patch target-lz4-lz4.diff
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/lz4/src/v1.10.0-61bd08d80e.clean
+-- Configuring arm64-osx
+-- Building arm64-osx-dbg
+-- Building arm64-osx-rel
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/lz4_arm64-osx/lib/pkgconfig/liblz4.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/lz4_arm64-osx/debug/lib/pkgconfig/liblz4.pc
+-- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/lz4_arm64-osx/share/lz4/usage
+-- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/lz4_arm64-osx/share/lz4/copyright
+-- Performing post-build validation
+Starting submission of lz4:arm64-osx@1.10.0 to 1 binary cache(s) in the background
+Elapsed time to handle lz4:arm64-osx: 4.4 s
+Completed submission of liblzma:arm64-osx@5.8.3 to 1 binary cache(s) in 77.5 ms
+Installing 16/22 mbedtls:arm64-osx@3.6.5...
+mbedtls:arm64-osx@3.6.5 package ABI: fb9ff8834eb0cf45f1692798547cec65369e249c9cdb8a94fa35a835bd84b527
+Building mbedtls:arm64-osx@3.6.5...
+Downloading https://github.com/Mbed-TLS/mbedtls/archive/v3.6.5.tar.gz -> Mbed-TLS-mbedtls-v3.6.5.tar.gz
+Successfully downloaded Mbed-TLS-mbedtls-v3.6.5.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/Mbed-TLS-mbedtls-v3.6.5.tar.gz
+-- Applying patch enable-pthread.patch
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/mbedtls/src/v3.6.5-9a14cad72c.clean
+-- Configuring arm64-osx
+-- Building arm64-osx-dbg
+-- Building arm64-osx-rel
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/lib/pkgconfig/mbedcrypto.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/lib/pkgconfig/mbedtls.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/lib/pkgconfig/mbedx509.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/debug/lib/pkgconfig/mbedcrypto.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/debug/lib/pkgconfig/mbedtls.pc
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/debug/lib/pkgconfig/mbedx509.pc
+-- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/mbedtls_arm64-osx/share/mbedtls/copyright
+-- Performing post-build validation
+Starting submission of mbedtls:arm64-osx@3.6.5 to 1 binary cache(s) in the background
+Elapsed time to handle mbedtls:arm64-osx: 13 s
+Completed submission of lz4:arm64-osx@1.10.0 to 1 binary cache(s) in 58.3 ms
+Installing 17/22 bzip2[core,tool]:arm64-osx@1.0.8#6...
+bzip2[core,tool]:arm64-osx@1.0.8#6 package ABI: 318a0cc7dd3f1bcc58cd4d63a74d031439b29867d47b0e7303ac06496cc043e1
+Building bzip2[core,tool]:arm64-osx@1.0.8#6...
+Downloading bzip2-1.0.8.tar.gz, trying https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+Successfully downloaded bzip2-1.0.8.tar.gz
+-- Extracting source /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/downloads/bzip2-1.0.8.tar.gz
+-- Applying patch fix-import-export-macros.patch
+-- Using source at /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/buildtrees/bzip2/src/bzip2-1-336d4794a3.clean
+-- Configuring arm64-osx
+-- Building arm64-osx-dbg
+-- Building arm64-osx-rel
+-- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/bzip2_arm64-osx/lib/pkgconfig/bzip2.pc
 -- Fixing pkgconfig file: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/bzip2_arm64-osx/debug/lib/pkgconfig/bzip2.pc
 -- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/bzip2_arm64-osx/share/bzip2/copyright
 -- Adjusted RPATH of '/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/bzip2_arm64-osx/tools/bzip2/bzip2' to '@loader_path/../../lib'
@@ -148,7 +261,7 @@ ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libg
 -- Performing post-build validation
 Starting submission of bzip2[core,tool]:arm64-osx@1.0.8#6 to 1 binary cache(s) in the background
 Elapsed time to handle bzip2:arm64-osx: 4.5 s
-Completed submission of mbedtls:arm64-osx@3.6.5 to 1 binary cache(s) in 304 ms
+Completed submission of mbedtls:arm64-osx@3.6.5 to 1 binary cache(s) in 306 ms
 Installing 18/22 libarchive[bzip2,core,crypto,lz4,lzma,xar,zstd]:arm64-osx@3.8.7...
 libarchive[bzip2,core,crypto,lz4,lzma,xar,zstd]:arm64-osx@3.8.7 package ABI: f36c7d03a5e80b80ab0df499f1da64a6fb363343da4a507bf249ac472ba0bcb7
 Building libarchive[bzip2,core,crypto,lz4,lzma,xar,zstd]:arm64-osx@3.8.7...
@@ -182,8 +295,8 @@ Call Stack (most recent call first):
 -- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/libarchive_arm64-osx/share/libarchive/copyright
 -- Performing post-build validation
 Starting submission of libarchive[bzip2,core,crypto,lz4,lzma,xar,zstd]:arm64-osx@3.8.7 to 1 binary cache(s) in the background
-Elapsed time to handle libarchive:arm64-osx: 1.1 min
-Completed submission of bzip2[core,tool]:arm64-osx@1.0.8#6 to 1 binary cache(s) in 40.6 ms
+Elapsed time to handle libarchive:arm64-osx: 58 s
+Completed submission of bzip2[core,tool]:arm64-osx@1.0.8#6 to 1 binary cache(s) in 24.2 ms
 Installing 19/22 miniz:arm64-osx@3.1.2...
 miniz:arm64-osx@3.1.2 package ABI: 0b4576f97fc1839032b154d5b7104c086ab1a381e270d2d5d3c48a7e84f91261
 Building miniz:arm64-osx@3.1.2...
@@ -214,8 +327,8 @@ Call Stack (most recent call first):
 -- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/miniz_arm64-osx/share/miniz/copyright
 -- Performing post-build validation
 Starting submission of miniz:arm64-osx@3.1.2 to 1 binary cache(s) in the background
-Elapsed time to handle miniz:arm64-osx: 2.2 s
-Completed submission of libarchive[bzip2,core,crypto,lz4,lzma,xar,zstd]:arm64-osx@3.8.7 to 1 binary cache(s) in 234 ms
+Elapsed time to handle miniz:arm64-osx: 2.4 s
+Completed submission of libarchive[bzip2,core,crypto,lz4,lzma,xar,zstd]:arm64-osx@3.8.7 to 1 binary cache(s) in 224 ms
 Installing 20/22 nlohmann-json:arm64-osx@3.12.0#2...
 nlohmann-json:arm64-osx@3.12.0#2 package ABI: 01acca433424e04397b328d4e0f60ad238df163ae018a14e46282605b6d18d8b
 Building nlohmann-json:arm64-osx@3.12.0#2...
@@ -233,8 +346,8 @@ Successfully downloaded nlohmann-json-v3.12.0.tar.gz
 -- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/nlohmann-json_arm64-osx/share/nlohmann-json/copyright
 -- Performing post-build validation
 Starting submission of nlohmann-json:arm64-osx@3.12.0#2 to 1 binary cache(s) in the background
-Elapsed time to handle nlohmann-json:arm64-osx: 1.3 s
-Completed submission of miniz:arm64-osx@3.1.2 to 1 binary cache(s) in 31.3 ms
+Elapsed time to handle nlohmann-json:arm64-osx: 1.6 s
+Completed submission of miniz:arm64-osx@3.1.2 to 1 binary cache(s) in 65.4 ms
 Installing 21/22 rtmidi:arm64-osx@6.0.0...
 rtmidi:arm64-osx@6.0.0 package ABI: 27d2ec9e32e8f6c46820589327e74bd0b4ff67fc61f378cf1c930c802a8ce2d2
 Building rtmidi:arm64-osx@6.0.0...
@@ -250,8 +363,8 @@ Successfully downloaded thestk-rtmidi-6.0.0.tar.gz
 -- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/rtmidi_arm64-osx/share/rtmidi/copyright
 -- Performing post-build validation
 Starting submission of rtmidi:arm64-osx@6.0.0 to 1 binary cache(s) in the background
-Elapsed time to handle rtmidi:arm64-osx: 5.2 s
-Completed submission of nlohmann-json:arm64-osx@3.12.0#2 to 1 binary cache(s) in 24.4 ms
+Elapsed time to handle rtmidi:arm64-osx: 6.9 s
+Completed submission of nlohmann-json:arm64-osx@3.12.0#2 to 1 binary cache(s) in 33.3 ms
 Installing 22/22 yaml-cpp:arm64-osx@0.9.0#1...
 yaml-cpp:arm64-osx@0.9.0#1 package ABI: 0f3d55b0fcad4d396bf145830d13621230d04c73df9d42c52f96a4fa7b8b835a
 Building yaml-cpp:arm64-osx@0.9.0#1...
@@ -268,7 +381,7 @@ Successfully downloaded jbeder-yaml-cpp-yaml-cpp-0.9.0.tar.gz
 -- Installing: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/external/vcpkg/packages/yaml-cpp_arm64-osx/share/yaml-cpp/copyright
 -- Performing post-build validation
 Starting submission of yaml-cpp:arm64-osx@0.9.0#1 to 1 binary cache(s) in the background
-Elapsed time to handle yaml-cpp:arm64-osx: 14 s
+Elapsed time to handle yaml-cpp:arm64-osx: 11 s
 Installed contents are licensed to you by owners. Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
 Some packages did not declare an SPDX license. Check the `copyright` file for each package for more information about their licensing.
 Packages installed in this vcpkg installation declare the following licenses:
@@ -369,10 +482,10 @@ yaml-cpp provides pkg-config modules:
   # A YAML parser and emitter for C++
   yaml-cpp
 
-Completed submission of rtmidi:arm64-osx@6.0.0 to 1 binary cache(s) in 37.4 ms
+Completed submission of rtmidi:arm64-osx@6.0.0 to 1 binary cache(s) in 66 ms
 Waiting for 1 remaining binary cache submissions...
-Completed submission of yaml-cpp:arm64-osx@0.9.0#1 to 1 binary cache(s) in 384 ms (1/1)
-All requested installations completed successfully in: 6.4 min
+Completed submission of yaml-cpp:arm64-osx@0.9.0#1 to 1 binary cache(s) in 350 ms (1/1)
+All requested installations completed successfully in: 5.1 min
 -- Running vcpkg install - done
 -- The C compiler identification is AppleClang 17.0.0.17000013
 -- The CXX compiler identification is AppleClang 17.0.0.17000013
@@ -390,6 +503,10 @@ All requested installations completed successfully in: 6.4 min
 -- Detecting OBJCXX compiler ABI info
 -- Detecting OBJCXX compiler ABI info - done
 -- Check for working OBJCXX compiler: /usr/bin/c++ - skipped
+-- The OBJC compiler identification is AppleClang 17.0.0.17000013
+-- Detecting OBJC compiler ABI info
+-- Detecting OBJC compiler ABI info - done
+-- Check for working OBJC compiler: /usr/bin/cc - skipped
 -- Comet: Ninja compile job pool = 1
 -- Found OpenGL: /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/OpenGL.framework
 -- Performing Test CMAKE_HAVE_LIBC_PTHREAD
@@ -541,16 +658,16 @@ Your branch is up to date with 'origin/main'.
 [8/9] No test step for 'imgui_knobs-populate'
 [9/9] Completed 'imgui_knobs-populate'
 -- Comet: building a macOS app bundle, version 2.0.2
--- Configuring done (406.3s)
+-- Configuring done (324.1s)
 -- Generating done (0.3s)
 -- Build files have been written to: /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build
 [1/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy.dir/hwy/abort.cc.o
 [2/344] Generating GLAD
-[12/13/2026 14:31:08][INFO	][glad   	]: downloading latest 'gl' specification
-[12/13/2026 14:31:08][INFO	][glad.opener	]: opening: 'https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/main/xml/gl.xml'
-[12/13/2026 14:31:09][INFO	][glad   	]: generating 'gl' bindings: {'gl': None}
-[12/13/2026 14:31:09][INFO	][glad.opener	]: saving: 'https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/main/api/KHR/khrplatform.h' to '/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include/KHR/khrplatform.h'
-[12/13/2026 14:31:09][INFO	][glad   	]: generating 'gl' bindings - done
+[12/13/2026 14:59:27][INFO	][glad   	]: downloading latest 'gl' specification
+[12/13/2026 14:59:27][INFO	][glad.opener	]: opening: 'https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/main/xml/gl.xml'
+[12/13/2026 14:59:28][INFO	][glad   	]: generating 'gl' bindings: {'gl': None}
+[12/13/2026 14:59:28][INFO	][glad.opener	]: saving: 'https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/main/api/KHR/khrplatform.h' to '/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include/KHR/khrplatform.h'
+[12/13/2026 14:59:28][INFO	][glad   	]: generating 'gl' bindings - done
 [3/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy.dir/hwy/aligned_allocator.cc.o
 [4/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy.dir/hwy/nanobenchmark.cc.o
 [5/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy.dir/hwy/per_target.cc.o
@@ -561,11 +678,9 @@ Your branch is up to date with 'origin/main'.
 [10/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy.dir/hwy/timer.cc.o
 [11/344] Linking CXX static library _deps/hwy-build/libhwy.a
 [12/344] Building CXX object _deps/hwy-build/googletest-build/googletest/CMakeFiles/gtest.dir/src/gtest-all.cc.o
-[13/344] Building C object CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_common.c.o
-[14/344] Linking CXX static library lib/libgtest.a
-[15/344] Building OBJCXX object CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o
-FAILED: [code=1] CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o 
-/usr/bin/c++  -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -x objective-c++ -O3 -DNDEBUG -std=c++2a -arch arm64 -mmacosx-version-min=14.0 -MD -MT CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o -MF CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o.d -o CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m
+[13/344] Linking CXX static library lib/libgtest.a
+[14/344] Building C object CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_common.c.o
+[15/344] Building OBJC object CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:56:17: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
    56 |         [dialog setAllowedFileTypes:allowedFileTypes];
       |                 ^
@@ -573,87 +688,59 @@ FAILED: [code=1] CMakeFiles/nfd.dir/_deps/nfd-src/src/nfd_cocoa.m.o
   286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
       |                                                 ^
 /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:78:24: error: assigning to 'size_t *' (aka 'unsigned long *') from incompatible type 'void *'
-   78 |     pathset->indices = NFDi_Malloc( sizeof(size_t)*pathset->count );
-      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:92:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-   92 |     pathset->buf = NFDi_Malloc( sizeof(nfdchar_t) * bufsize );
-      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:147:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-  147 |         *outPath = NFDi_Malloc( len+1 );
-      |                    ^~~~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:232:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-  232 |         *outPath = NFDi_Malloc( byteLen );
-      |                    ^~~~~~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/nfd_cocoa.m:272:20: error: assigning to 'nfdchar_t *' (aka 'char *') from incompatible type 'void *'
-  272 |         *outPath = NFDi_Malloc( len+1 );
-      |                    ^~~~~~~~~~~~~~~~~~~~
-1 warning and 5 errors generated.
-[16/344] Building OBJCXX object CMakeFiles/Comet.dir/cmake_pch.objcxx.hxx.pch
-[17/344] Building CXX object CMakeFiles/Comet.dir/cmake_pch.hxx.pch
-[18/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_128a.cc.o
-[19/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_128d.cc.o
-[20/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f16a.cc.o
-[21/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f16d.cc.o
-[22/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f32a.cc.o
-[23/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f32d.cc.o
-[24/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f64a.cc.o
-[25/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f64d.cc.o
-[26/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i16a.cc.o
-[27/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i16d.cc.o
-[28/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i32a.cc.o
-[29/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i32d.cc.o
-[30/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i64a.cc.o
-[31/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i64d.cc.o
-[32/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv128a.cc.o
-[33/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv128d.cc.o
-[34/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv64a.cc.o
-[35/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv64d.cc.o
-[36/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u16a.cc.o
-[37/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u16d.cc.o
-[38/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u32a.cc.o
-[39/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u32d.cc.o
-[40/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u64a.cc.o
-[41/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u64d.cc.o
-[42/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/image/image.cc.o
-[43/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort.cc.o
-[44/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/thread_pool/thread_pool.cc.o
-[45/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/thread_pool/topology.cc.o
-[46/344] Linking CXX static library _deps/hwy-build/libhwy_contrib.a
-[47/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_test.dir/hwy/tests/test_util.cc.o
-[48/344] Linking CXX static library _deps/hwy-build/libhwy_test.a
-[49/344] Building CXX object _deps/hwy-build/googletest-build/googletest/CMakeFiles/gtest_main.dir/src/gtest_main.cc.o
-[50/344] Linking CXX static library lib/libgtest_main.a
-[51/344] Building C object _deps/glad-build/CMakeFiles/glad.dir/src/glad.c.o
-[52/344] Linking C static library _deps/glad-build/libglad.a
-[53/344] Building CXX object CMakeFiles/Comet.dir/Comet.cpp.o
-[54/344] Building CXX object CMakeFiles/Comet.dir/Utils.cpp.o
-FAILED: [code=1] CMakeFiles/Comet.dir/Utils.cpp.o 
-/usr/bin/c++ -DCOMET_MOD_BUILD -DCURL_STATICLIB -DGL_SILENCE_DEPRECATION -DHWY_STATIC_DEFINE -DMINIZ_STATIC_DEFINE -DTOOLCHAIN_MISS_ASM_HWCAP_H -DTOOLCHAIN_MISS_SYS_AUXV_H -DYAML_CPP_STATIC_DEFINE -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/imgui_knobs-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/hwy-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include -iframework /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/miniz -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/rtmidi -isystem /opt/homebrew/include -O3 -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=14.0 -O3 -Winvalid-pch -Xclang -include-pch -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx.pch -Xclang -include -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx -MD -MT CMakeFiles/Comet.dir/Utils.cpp.o -MF CMakeFiles/Comet.dir/Utils.cpp.o.d -o CMakeFiles/Comet.dir/Utils.cpp.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:160:30: error: call to deleted function 'from_chars'
-  160 |             auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
-      |                              ^~~~~~~~~~~~~~~
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__charconv/from_chars_integral.h:38:19: note: candidate function has been explicitly deleted
-   38 | from_chars_result from_chars(const char*, const char*, bool, int = 10) = delete;
-      |                   ^
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__charconv/from_chars_integral.h:224:1: note: candidate template ignored: requirement 'is_integral<double>::value' was not satisfied [with _Tp = double]
-  224 | from_chars(const char* __first, const char* __last, _Tp& __value) {
-      | ^
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__charconv/from_chars_integral.h:230:1: note: candidate function template not viable: requires 4 arguments, but 3 were provided
-  230 | from_chars(const char* __first, const char* __last, _Tp& __value, int __base) {
-      | ^          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:339:39: warning: use of logical '&&' with constant operand [-Wconstant-logical-operand]
-  339 |         float b = (float)((rgb >> 16) && 0xFF) / 255.0f;
+1 warning generated.
+[16/344] Linking C static library libnfd.a
+[17/344] Building OBJCXX object CMakeFiles/Comet.dir/cmake_pch.objcxx.hxx.pch
+[18/344] Building CXX object CMakeFiles/Comet.dir/cmake_pch.hxx.pch
+[19/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_128a.cc.o
+[20/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_128d.cc.o
+[21/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f16a.cc.o
+[22/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f16d.cc.o
+[23/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f32a.cc.o
+[24/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f32d.cc.o
+[25/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f64a.cc.o
+[26/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_f64d.cc.o
+[27/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i16a.cc.o
+[28/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i16d.cc.o
+[29/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i32a.cc.o
+[30/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i32d.cc.o
+[31/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i64a.cc.o
+[32/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_i64d.cc.o
+[33/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv128a.cc.o
+[34/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv128d.cc.o
+[35/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv64a.cc.o
+[36/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_kv64d.cc.o
+[37/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u16a.cc.o
+[38/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u16d.cc.o
+[39/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u32a.cc.o
+[40/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u32d.cc.o
+[41/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u64a.cc.o
+[42/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort_u64d.cc.o
+[43/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/image/image.cc.o
+[44/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/sort/vqsort.cc.o
+[45/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/thread_pool/thread_pool.cc.o
+[46/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_contrib.dir/hwy/contrib/thread_pool/topology.cc.o
+[47/344] Linking CXX static library _deps/hwy-build/libhwy_contrib.a
+[48/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_test.dir/hwy/tests/test_util.cc.o
+[49/344] Linking CXX static library _deps/hwy-build/libhwy_test.a
+[50/344] Building CXX object _deps/hwy-build/googletest-build/googletest/CMakeFiles/gtest_main.dir/src/gtest_main.cc.o
+[51/344] Linking CXX static library lib/libgtest_main.a
+[52/344] Building C object _deps/glad-build/CMakeFiles/glad.dir/src/glad.c.o
+[53/344] Linking C static library _deps/glad-build/libglad.a
+[54/344] Building CXX object CMakeFiles/Comet.dir/Comet.cpp.o
+[55/344] Building CXX object CMakeFiles/Comet.dir/Utils.cpp.o
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:348:39: warning: use of logical '&&' with constant operand [-Wconstant-logical-operand]
+  348 |         float b = (float)((rgb >> 16) && 0xFF) / 255.0f;
       |                                       ^  ~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:339:39: note: use '&' for a bitwise operation
-  339 |         float b = (float)((rgb >> 16) && 0xFF) / 255.0f;
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:348:39: note: use '&' for a bitwise operation
+  348 |         float b = (float)((rgb >> 16) && 0xFF) / 255.0f;
       |                                       ^~
       |                                       &
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:339:39: note: remove constant to silence this warning
-  339 |         float b = (float)((rgb >> 16) && 0xFF) / 255.0f;
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:348:39: note: remove constant to silence this warning
+  348 |         float b = (float)((rgb >> 16) && 0xFF) / 255.0f;
       |                                       ^~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:526:84: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
-  526 |         std::filesystem::path absPath = std::filesystem::absolute(std::filesystem::u8path(path), ec);
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:535:84: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
+  535 |         std::filesystem::path absPath = std::filesystem::absolute(std::filesystem::u8path(path), ec);
       |                                                                                    ^
 /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__filesystem/u8path.h:78:23: note: 'u8path<std::string, 0>' has been explicitly marked deprecated here
    78 | _LIBCPP_HIDE_FROM_ABI _LIBCPP_DEPRECATED_WITH_CHAR8_T path u8path(const _Source& __s) {
@@ -664,15 +751,15 @@ FAILED: [code=1] CMakeFiles/Comet.dir/Utils.cpp.o
 /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__config:696:49: note: expanded from macro '_LIBCPP_DEPRECATED'
   696 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
       |                                                 ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:624:25: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
-  624 |             ImGui::Text(label);
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:633:25: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
+  633 |             ImGui::Text(label);
       |                         ^~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:624:25: note: treat the string as an argument to avoid this
-  624 |             ImGui::Text(label);
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:633:25: note: treat the string as an argument to avoid this
+  633 |             ImGui::Text(label);
       |                         ^
       |                         "%s", 
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:638:41: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
-  638 |                 path = std::filesystem::u8path(filePath);
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Utils.cpp:647:41: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
+  647 |                 path = std::filesystem::u8path(filePath);
       |                                         ^
 /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__filesystem/u8path.h:78:23: note: 'u8path<std::string, 0>' has been explicitly marked deprecated here
    78 | _LIBCPP_HIDE_FROM_ABI _LIBCPP_DEPRECATED_WITH_CHAR8_T path u8path(const _Source& __s) {
@@ -683,12 +770,12 @@ FAILED: [code=1] CMakeFiles/Comet.dir/Utils.cpp.o
 /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/__config:696:49: note: expanded from macro '_LIBCPP_DEPRECATED'
   696 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
       |                                                 ^
-4 warnings and 1 error generated.
-[55/344] Building CXX object CMakeFiles/Comet.dir/IntervalThread.cpp.o
-[56/344] Building CXX object CMakeFiles/Comet.dir/UpdateChecker.cpp.o
-[57/344] Building CXX object CMakeFiles/Comet.dir/UpdateBuilder.cpp.o
-[58/344] Building CXX object CMakeFiles/Comet.dir/stb_image.cpp.o
-[59/344] Building CXX object CMakeFiles/Comet.dir/stb_image_write.cpp.o
+4 warnings generated.
+[56/344] Building CXX object CMakeFiles/Comet.dir/IntervalThread.cpp.o
+[57/344] Building CXX object CMakeFiles/Comet.dir/UpdateChecker.cpp.o
+[58/344] Building CXX object CMakeFiles/Comet.dir/UpdateBuilder.cpp.o
+[59/344] Building CXX object CMakeFiles/Comet.dir/stb_image.cpp.o
+[60/344] Building CXX object CMakeFiles/Comet.dir/stb_image_write.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/stb_image_write.cpp:2:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/stb_image_write.h:776:13: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
   776 |       len = sprintf(buffer, "EXPOSURE=          1.0000000000000\n\n-Y %d +X %d\n", y, x);
@@ -700,7 +787,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
   218 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
       |                                                       ^
 1 warning generated.
-[60/344] Building CXX object CMakeFiles/Comet.dir/App/MainWindow.cpp.o
+[61/344] Building CXX object CMakeFiles/Comet.dir/App/MainWindow.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/MainWindow.cpp:3:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisDialog.h:5:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisPanel.h:4:
@@ -719,7 +806,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                             ^
       |                             "%s", 
 2 warnings generated.
-[61/344] Building CXX object CMakeFiles/Comet.dir/App/MIDIApp.cpp.o
+[62/344] Building CXX object CMakeFiles/Comet.dir/App/MIDIApp.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/MIDIApp.cpp:17:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/../Render/MIDIRendererEnhanced.h:11:9: warning: 'NOTE_BUFFER_SIZE' macro redefined [-Wmacro-redefined]
    11 | #define NOTE_BUFFER_SIZE 262144
@@ -771,11 +858,11 @@ In file included from /Applications/Xcode_16.4.app/Contents/Developer/Platforms/
    67 |   __loc->~_Tp();
       |           ^
 5 warnings generated.
-[62/344] Building CXX object CMakeFiles/Comet.dir/App/DarkTitleBar.cpp.o
-[63/344] Building CXX object CMakeFiles/Comet.dir/App/Fonts.cpp.o
-[64/344] Building CXX object CMakeFiles/Comet.dir/App/FontList.cpp.o
-[65/344] Building CXX object CMakeFiles/Comet.dir/App/Models.cpp.o
-[66/344] Building CXX object CMakeFiles/Comet.dir/App/Diagnosis/DiagnosisDialog.cpp.o
+[63/344] Building CXX object CMakeFiles/Comet.dir/App/DarkTitleBar.cpp.o
+[64/344] Building CXX object CMakeFiles/Comet.dir/App/Fonts.cpp.o
+[65/344] Building CXX object CMakeFiles/Comet.dir/App/FontList.cpp.o
+[66/344] Building CXX object CMakeFiles/Comet.dir/App/Models.cpp.o
+[67/344] Building CXX object CMakeFiles/Comet.dir/App/Diagnosis/DiagnosisDialog.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisDialog.cpp:1:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisDialog.h:5:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisPanel.h:4:
@@ -807,7 +894,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
     8 | #define TRANSLATE(key) localization->Get(key)
       |                        ^
 3 warnings generated.
-[67/344] Building CXX object CMakeFiles/Comet.dir/App/Diagnosis/DiagnosisFieldView.cpp.o
+[68/344] Building CXX object CMakeFiles/Comet.dir/App/Diagnosis/DiagnosisFieldView.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisFieldView.cpp:2:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisFieldView.h:55:15: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    55 |                 ImGui::Text(label.c_str());
@@ -824,7 +911,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                             ^
       |                             "%s", 
 2 warnings generated.
-[68/344] Building CXX object CMakeFiles/Comet.dir/App/Diagnosis/DiagnosisPanel.cpp.o
+[69/344] Building CXX object CMakeFiles/Comet.dir/App/Diagnosis/DiagnosisPanel.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisPanel.cpp:2:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisPanel.h:4:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Diagnosis/DiagnosisFieldView.h:55:15: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
@@ -842,7 +929,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                             ^
       |                             "%s", 
 2 warnings generated.
-[69/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/LoadingDialog.cpp.o
+[70/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/LoadingDialog.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Dialog/LoadingDialog.cpp:29:15: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    29 |                 ImGui::Text(prog->GetName().c_str());
       |                             ^~~~~~~~~~~~~~~~~~~~~~~
@@ -851,10 +938,10 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                             ^
       |                             "%s", 
 1 warning generated.
-[70/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/LoadReportDialog.cpp.o
-[71/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/ArchiveEntryDialog.cpp.o
-[72/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/MessageDialog.cpp.o
-[73/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/RenderVideoDialog.cpp.o
+[71/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/LoadReportDialog.cpp.o
+[72/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/ArchiveEntryDialog.cpp.o
+[73/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/MessageDialog.cpp.o
+[74/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/RenderVideoDialog.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Dialog/RenderVideoDialog.cpp:105:33: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
   105 |                     ImGui::Text(TRANSLATE("dialog.render.input.ffmpeg.installed").c_str());
       |                                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1178,7 +1265,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                                   ^
       |                                                   "%s", 
 30 warnings generated.
-[74/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/SettingsDialog.cpp.o
+[75/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/SettingsDialog.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Dialog/SettingsDialog.cpp:9:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererPFA.h:15:9: warning: 'NOTES_MAX_BATCHES' macro redefined [-Wmacro-redefined]
    15 | #define NOTES_MAX_BATCHES 131072
@@ -1555,7 +1642,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                                   ^
       |                                                   "%s", 
 38 warnings generated.
-[75/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/SettingsDialogModTab.cpp.o
+[76/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/SettingsDialogModTab.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/Dialog/SettingsDialogModTab.cpp:10:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.h:43:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    43 |                         ImGui::TextWrapped(label);
@@ -1813,9 +1900,9 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                                   ^
       |                                                   "%s", 
 30 warnings generated.
-[76/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/UpdateDialog.cpp.o
-[77/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/WhatsNewDialog.cpp.o
-[78/344] Building CXX object CMakeFiles/Comet.dir/App/UI/NavigationBar.cpp.o
+[77/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/UpdateDialog.cpp.o
+[78/344] Building CXX object CMakeFiles/Comet.dir/App/Dialog/WhatsNewDialog.cpp.o
+[79/344] Building CXX object CMakeFiles/Comet.dir/App/UI/NavigationBar.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/NavigationBar.cpp:189:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
   189 |                                 ImGui::SetTooltip(TRANSLATE("nav.notesize").c_str());
       |                                                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1843,8 +1930,8 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
     8 | #define TRANSLATE(key) localization->Get(key)
       |                        ^
 2 warnings generated.
-[79/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Themes/Themes.cpp.o
-[80/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Widgets/ThinSlider.cpp.o
+[80/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Themes/Themes.cpp.o
+[81/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Widgets/ThinSlider.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Widgets/ThinSlider.cpp:41:46: warning: conditional expression between different enumeration types ('ImGuiItemFlagsPrivate_' and 'ImGuiItemFlags_') is deprecated [-Wdeprecated-enum-compare-conditional]
    41 |         ImGuiItemFlags itemFlags = tempInputAllowed ? ImGuiItemFlags_Inputable : ImGuiItemFlags_None;
       |                                                     ^ ~~~~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~
@@ -1861,8 +1948,8 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
   176 | template bool ThinSlider::Draw(const char* id, int* v, int min, int max,
       |                           ^
 3 warnings generated.
-[81/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Widgets/TimeRange.cpp.o
-[82/344] Building CXX object CMakeFiles/Comet.dir/MIDI/MIDILoader.cpp.o
+[82/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Widgets/TimeRange.cpp.o
+[83/344] Building CXX object CMakeFiles/Comet.dir/MIDI/MIDILoader.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MIDILoader.cpp:471:16: warning: result of comparison of constant 256 with expression of type 'uint8_t' (aka 'unsigned char') is always false [-Wtautological-constant-out-of-range-compare]
   471 |                                         if (data1 >= MIDI_KEYS) continue; // disregard of notes above key 127
       |                                             ~~~~~ ^  ~~~~~~~~~
@@ -1870,106 +1957,82 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
   491 |                                                 if (data1 >= MIDI_KEYS) continue; // disregard of notes above key 127
       |                                                     ~~~~~ ^  ~~~~~~~~~
 2 warnings generated.
-[83/344] Building CXX object CMakeFiles/Comet.dir/MIDI/MIDISequence.cpp.o
-[84/344] Building CXX object CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o
+[84/344] Building CXX object CMakeFiles/Comet.dir/MIDI/MIDISequence.cpp.o
+[85/344] Building CXX object CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o
 FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o 
 /usr/bin/c++ -DCOMET_MOD_BUILD -DCURL_STATICLIB -DGL_SILENCE_DEPRECATION -DHWY_STATIC_DEFINE -DMINIZ_STATIC_DEFINE -DTOOLCHAIN_MISS_ASM_HWCAP_H -DTOOLCHAIN_MISS_SYS_AUXV_H -DYAML_CPP_STATIC_DEFINE -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/imgui_knobs-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/hwy-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include -iframework /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/miniz -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/rtmidi -isystem /opt/homebrew/include -O3 -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=14.0 -O3 -Winvalid-pch -Xclang -include-pch -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx.pch -Xclang -include -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx -MD -MT CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o -MF CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o.d -o CMakeFiles/Comet.dir/MIDI/MultithreadedMIDILoader.cpp.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:635:28: error: no member named 'par_unseq' in namespace 'std::execution'
-  635 |         std::sort(std::execution::par_unseq, tempos.begin(), tempos.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
-      |                   ~~~~~~~~~~~~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:636:28: error: no member named 'par_unseq' in namespace 'std::execution'
-  636 |         std::sort(std::execution::par_unseq, timeSignatures.begin(), timeSignatures.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
-      |                   ~~~~~~~~~~~~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:1215:12: warning: result of comparison of constant 256 with expression of type 'uint8_t' (aka 'unsigned char') is always false [-Wtautological-constant-out-of-range-compare]
- 1215 |                         if (key >= MIDI_KEYS) return;
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:643:12: error: no member named 'seq' in namespace 'std::execution'
+  643 |         std::sort(COMET_PAR_POLICY, tempos.begin(), tempos.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+      |                   ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:14:42: note: expanded from macro 'COMET_PAR_POLICY'
+   14 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:644:12: error: no member named 'seq' in namespace 'std::execution'
+  644 |         std::sort(COMET_PAR_POLICY, timeSignatures.begin(), timeSignatures.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+      |                   ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:14:42: note: expanded from macro 'COMET_PAR_POLICY'
+   14 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:1223:12: warning: result of comparison of constant 256 with expression of type 'uint8_t' (aka 'unsigned char') is always false [-Wtautological-constant-out-of-range-compare]
+ 1223 |                         if (key >= MIDI_KEYS) return;
       |                             ~~~ ^  ~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:1277:12: warning: result of comparison of constant 256 with expression of type 'const uint8_t' (aka 'const unsigned char') is always false [-Wtautological-constant-out-of-range-compare]
- 1277 |                         if (key >= MIDI_KEYS) continue;
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/MultithreadedMIDILoader.cpp:1285:12: warning: result of comparison of constant 256 with expression of type 'const uint8_t' (aka 'const unsigned char') is always false [-Wtautological-constant-out-of-range-compare]
+ 1285 |                         if (key >= MIDI_KEYS) continue;
       |                             ~~~ ^  ~~~~~~~~~
 2 warnings and 2 errors generated.
-[85/344] Building CXX object CMakeFiles/Comet.dir/MIDI/ProgressInputStream.cpp.o
-[86/344] Building CXX object CMakeFiles/Comet.dir/MIDI/SavedInputStream.cpp.o
-[87/344] Building CXX object CMakeFiles/Comet.dir/MIDI/TempoMap.cpp.o
-[88/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o
-FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o 
-/usr/bin/c++ -DCOMET_MOD_BUILD -DCURL_STATICLIB -DGL_SILENCE_DEPRECATION -DHWY_STATIC_DEFINE -DMINIZ_STATIC_DEFINE -DTOOLCHAIN_MISS_ASM_HWCAP_H -DTOOLCHAIN_MISS_SYS_AUXV_H -DYAML_CPP_STATIC_DEFINE -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/imgui_knobs-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/hwy-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include -iframework /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/miniz -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/rtmidi -isystem /opt/homebrew/include -O3 -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=14.0 -O3 -Winvalid-pch -Xclang -include-pch -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx.pch -Xclang -include -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx -MD -MT CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o -MF CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o.d -o CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:143:41: error: no member named 'thread' in namespace 'std'
-  143 |     unsigned int hardwareThreads = std::thread::hardware_concurrency();
-      |                                    ~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:226:26: error: no member named 'thread' in namespace 'std'; did you mean 'fread'?
-  226 |         std::vector<std::thread> workers;
-      |                     ~~~~~^~~~~~
-      |                          fread
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/cstdio:141:9: note: 'fread' declared here
-  141 | using ::fread _LIBCPP_USING_IF_EXISTS;
-      |         ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:226:21: error: template argument for template type parameter must be a type
-  226 |         std::vector<std::thread> workers;
-      |                     ^~~~~~~~~~~
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/vector:388:17: note: template parameter is declared here
-  388 | template <class _Tp, class _Allocator /* = allocator<_Tp> */>
-      |                 ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:310:26: error: no member named 'thread' in namespace 'std'; did you mean 'fread'?
-  310 |         std::vector<std::thread> workers;
-      |                     ~~~~~^~~~~~
-      |                          fread
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/cstdio:141:9: note: 'fread' declared here
-  141 | using ::fread _LIBCPP_USING_IF_EXISTS;
-      |         ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:310:21: error: template argument for template type parameter must be a type
-  310 |         std::vector<std::thread> workers;
-      |                     ^~~~~~~~~~~
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/vector:388:17: note: template parameter is declared here
-  388 | template <class _Tp, class _Allocator /* = allocator<_Tp> */>
-      |                 ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:419:26: error: no member named 'thread' in namespace 'std'; did you mean 'fread'?
-  419 |         std::vector<std::thread> workers;
-      |                     ~~~~~^~~~~~
-      |                          fread
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/cstdio:141:9: note: 'fread' declared here
-  141 | using ::fread _LIBCPP_USING_IF_EXISTS;
-      |         ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceFuncs.cpp:419:21: error: template argument for template type parameter must be a type
-  419 |         std::vector<std::thread> workers;
-      |                     ^~~~~~~~~~~
-/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/c++/v1/vector:388:17: note: template parameter is declared here
-  388 | template <class _Tp, class _Allocator /* = allocator<_Tp> */>
-      |                 ^
-7 errors generated.
-[89/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o
+[86/344] Building CXX object CMakeFiles/Comet.dir/MIDI/ProgressInputStream.cpp.o
+[87/344] Building CXX object CMakeFiles/Comet.dir/MIDI/SavedInputStream.cpp.o
+[88/344] Building CXX object CMakeFiles/Comet.dir/MIDI/TempoMap.cpp.o
+[89/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Sequence/SequenceFuncs.cpp.o
+[90/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o
 FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o 
 /usr/bin/c++ -DCOMET_MOD_BUILD -DCURL_STATICLIB -DGL_SILENCE_DEPRECATION -DHWY_STATIC_DEFINE -DMINIZ_STATIC_DEFINE -DTOOLCHAIN_MISS_ASM_HWCAP_H -DTOOLCHAIN_MISS_SYS_AUXV_H -DYAML_CPP_STATIC_DEFINE -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/imgui_knobs-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/hwy-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include -iframework /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/miniz -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/rtmidi -isystem /opt/homebrew/include -O3 -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=14.0 -O3 -Winvalid-pch -Xclang -include-pch -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx.pch -Xclang -include -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx -MD -MT CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o -MF CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o.d -o CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:18:33: error: no member named 'par_unseq' in namespace 'std::execution'
-   18 |                 std::for_each(std::execution::par_unseq,
-      |                               ~~~~~~~~~~~~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:28:29: error: no member named 'par_unseq' in namespace 'std::execution'
-   28 |                 std::sort(std::execution::par_unseq, events.begin(), events.end(),
-      |                           ~~~~~~~~~~~~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:34:29: error: no member named 'par_unseq' in namespace 'std::execution'
-   34 |                 std::sort(std::execution::par_unseq, events.begin(), events.end(),
-      |                           ~~~~~~~~~~~~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:43:33: error: no member named 'par' in namespace 'std::execution'
-   43 |                 std::for_each(std::execution::par, indices.begin(), indices.end(),
-      |                               ~~~~~~~~~~~~~~~~^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:54:33: error: no member named 'par' in namespace 'std::execution'
-   54 |                 std::for_each(std::execution::par, idx.begin(), idx.end(), [&body](std::size_t i) { body(i); });
-      |                               ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:26:17: error: no member named 'seq' in namespace 'std::execution'
+   26 |                 std::for_each(COMET_PAR_POLICY,
+      |                               ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:15:42: note: expanded from macro 'COMET_PAR_POLICY'
+   15 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:36:13: error: no member named 'seq' in namespace 'std::execution'
+   36 |                 std::sort(COMET_PAR_POLICY, events.begin(), events.end(),
+      |                           ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:15:42: note: expanded from macro 'COMET_PAR_POLICY'
+   15 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:42:13: error: no member named 'seq' in namespace 'std::execution'
+   42 |                 std::sort(COMET_PAR_POLICY, events.begin(), events.end(),
+      |                           ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:15:42: note: expanded from macro 'COMET_PAR_POLICY'
+   15 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:51:17: error: no member named 'seq' in namespace 'std::execution'
+   51 |                 std::for_each(COMET_PAR_POLICY, indices.begin(), indices.end(),
+      |                               ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:15:42: note: expanded from macro 'COMET_PAR_POLICY'
+   15 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:62:17: error: no member named 'seq' in namespace 'std::execution'
+   62 |                 std::for_each(COMET_PAR_POLICY, idx.begin(), idx.end(), [&body](std::size_t i) { body(i); });
+      |                               ^~~~~~~~~~~~~~~~
+/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/MIDI/Sequence/SequenceOps.cpp:15:42: note: expanded from macro 'COMET_PAR_POLICY'
+   15 | #define COMET_PAR_POLICY std::execution::seq
+      |                          ~~~~~~~~~~~~~~~~^
 5 errors generated.
-[90/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Timer/MIDITimer.cpp.o
-[91/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/ADiagnosis.cpp.o
-[92/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/BasicDiagnosis.cpp.o
-[93/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/BlackMIDIDiagnosis.cpp.o
-[94/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/Diagnoses.cpp.o
-[95/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/DiagnosisField.cpp.o
-[96/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/AudioThread.cpp.o
-[97/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/MaestroEngine.cpp.o
-[98/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/MIDIAudio.cpp.o
-[99/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/MIDIOut.cpp.o
-[100/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/SoundfontList.cpp.o
-[101/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/PrerenderEngine/BASSMIDI.cpp.o
-[102/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/PrerenderEngine/PrerenderedEngine.cpp.o
-[103/344] Building CXX object CMakeFiles/Comet.dir/MIDI/CJCMCGChart.cpp.o
-[104/344] Building CXX object CMakeFiles/Comet.dir/IO/ArchiveLoader.cpp.o
+[91/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Timer/MIDITimer.cpp.o
+[92/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/ADiagnosis.cpp.o
+[93/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/BasicDiagnosis.cpp.o
+[94/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/BlackMIDIDiagnosis.cpp.o
+[95/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/Diagnoses.cpp.o
+[96/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Diagnosis/DiagnosisField.cpp.o
+[97/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/AudioThread.cpp.o
+[98/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/MaestroEngine.cpp.o
+[99/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/MIDIAudio.cpp.o
+[100/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/MIDIOut.cpp.o
+[101/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/SoundfontList.cpp.o
+[102/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/PrerenderEngine/BASSMIDI.cpp.o
+[103/344] Building CXX object CMakeFiles/Comet.dir/MIDI/Audio/PrerenderEngine/PrerenderedEngine.cpp.o
+[104/344] Building CXX object CMakeFiles/Comet.dir/MIDI/CJCMCGChart.cpp.o
+[105/344] Building CXX object CMakeFiles/Comet.dir/IO/ArchiveLoader.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/IO/ArchiveLoader.cpp:46:8: warning: 'Ok' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
    46 |                 bool Ok() const { return file != nullptr; }
       |                      ^
@@ -1977,18 +2040,18 @@ FAILED: [code=1] CMakeFiles/Comet.dir/MIDI/Sequence/SequenceOps.cpp.o
    21 |         virtual bool Ok() const { return true; }
       |                      ^
 1 warning generated.
-[105/344] Building CXX object CMakeFiles/Comet.dir/IO/BufferedByteReader.cpp.o
-[106/344] Building CXX object CMakeFiles/Comet.dir/IO/InputStream.cpp.o
-[107/344] Building CXX object CMakeFiles/Comet.dir/Config/ConfigSection.cpp.o
-[108/344] Building CXX object CMakeFiles/Comet.dir/Config/MIDIPlayerConfig.cpp.o
-[109/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/DefaultResourcePack.cpp.o
-[110/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/FolderResourcePack.cpp.o
-[111/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/ResourcePack.cpp.o
-[112/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/ResourcePackList.cpp.o
-[113/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/ZipResourcePack.cpp.o
-[114/344] Building CXX object CMakeFiles/Comet.dir/Render/ColorAsset.cpp.o
-[115/344] Building CXX object CMakeFiles/Comet.dir/Render/GPUImage.cpp.o
-[116/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRenderer.cpp.o
+[106/344] Building CXX object CMakeFiles/Comet.dir/IO/BufferedByteReader.cpp.o
+[107/344] Building CXX object CMakeFiles/Comet.dir/IO/InputStream.cpp.o
+[108/344] Building CXX object CMakeFiles/Comet.dir/Config/ConfigSection.cpp.o
+[109/344] Building CXX object CMakeFiles/Comet.dir/Config/MIDIPlayerConfig.cpp.o
+[110/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/DefaultResourcePack.cpp.o
+[111/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/FolderResourcePack.cpp.o
+[112/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/ResourcePack.cpp.o
+[113/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/ResourcePackList.cpp.o
+[114/344] Building CXX object CMakeFiles/Comet.dir/ResourcePack/ZipResourcePack.cpp.o
+[115/344] Building CXX object CMakeFiles/Comet.dir/Render/ColorAsset.cpp.o
+[116/344] Building CXX object CMakeFiles/Comet.dir/Render/GPUImage.cpp.o
+[117/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRenderer.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRenderer.cpp:655:18: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
   655 |                                         ImGui::Text(pack->GetName());
       |                                                     ^~~~~~~~~~~~~~~
@@ -2015,9 +2078,9 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                            ^
       |                                            "%s", 
 3 warnings generated.
-[117/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererChannels.cpp.o
-[118/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererCounter.cpp.o
-[119/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererEnhanced.cpp.o
+[118/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererChannels.cpp.o
+[119/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererCounter.cpp.o
+[120/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererEnhanced.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererEnhanced.cpp:12:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.h:27:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    27 |                         ImGui::TextWrapped(label);
@@ -2329,93 +2392,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                                   ^
       |                                                   "%s", 
 36 warnings generated.
-[120/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o
-FAILED: [code=1] CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o 
-/usr/bin/c++ -DCOMET_MOD_BUILD -DCURL_STATICLIB -DGL_SILENCE_DEPRECATION -DHWY_STATIC_DEFINE -DMINIZ_STATIC_DEFINE -DTOOLCHAIN_MISS_ASM_HWCAP_H -DTOOLCHAIN_MISS_SYS_AUXV_H -DYAML_CPP_STATIC_DEFINE -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/imgui_knobs-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/hwy-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include -iframework /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/miniz -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/rtmidi -isystem /opt/homebrew/include -O3 -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=14.0 -O3 -Winvalid-pch -Xclang -include-pch -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx.pch -Xclang -include -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx -MD -MT CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o -MF CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o.d -o CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:371:18: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  371 |                         0.03f, 0.95f, whitekeylen + 0.1,
-      |                                       ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:371:18: note: insert an explicit cast to silence this issue
-  371 |                         0.03f, 0.95f, whitekeylen + 0.1,
-      |                                       ^~~~~~~~~~~~~~~~~
-      |                                       static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:372:18: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  372 |                         0.97f, 0.95f, whitekeylen + 0.1,
-      |                                       ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:372:18: note: insert an explicit cast to silence this issue
-  372 |                         0.97f, 0.95f, whitekeylen + 0.1,
-      |                                       ^~~~~~~~~~~~~~~~~
-      |                                       static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:375:13: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  375 |                         0, 0.90, whitekeylen - 0.07,
-      |                                  ^~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:375:13: note: insert an explicit cast to silence this issue
-  375 |                         0, 0.90, whitekeylen - 0.07,
-      |                                  ^~~~~~~~~~~~~~~~~~
-      |                                  static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:376:16: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  376 |                         0.03, 0.95, whitekeylen - 0.1,
-      |                                     ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:376:16: note: insert an explicit cast to silence this issue
-  376 |                         0.03, 0.95, whitekeylen - 0.1,
-      |                                     ^~~~~~~~~~~~~~~~~
-      |                                     static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:377:16: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  377 |                         0.97, 0.95, whitekeylen - 0.1,
-      |                                     ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:377:16: note: insert an explicit cast to silence this issue
-  377 |                         0.97, 0.95, whitekeylen - 0.1,
-      |                                     ^~~~~~~~~~~~~~~~~
-      |                                     static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:378:13: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  378 |                         1, 0.90, whitekeylen - 0.07,
-      |                                  ^~~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:378:13: note: insert an explicit cast to silence this issue
-  378 |                         1, 0.90, whitekeylen - 0.07,
-      |                                  ^~~~~~~~~~~~~~~~~~
-      |                                  static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:569:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  569 |                         0, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:569:10: note: insert an explicit cast to silence this issue
-  569 |                         0, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-      |                               static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:570:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  570 |                         1, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:570:10: note: insert an explicit cast to silence this issue
-  570 |                         1, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-      |                               static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:573:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  573 |                         0, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:573:10: note: insert an explicit cast to silence this issue
-  573 |                         0, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-      |                               static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:576:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  576 |                         1, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:576:10: note: insert an explicit cast to silence this issue
-  576 |                         1, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-      |                               static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:580:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  580 |                         0, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:580:10: note: insert an explicit cast to silence this issue
-  580 |                         0, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-      |                               static_cast<float>( )
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:585:10: error: non-constant-expression cannot be narrowed from type 'double' to 'float' in initializer list [-Wc++11-narrowing]
-  585 |                         1, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:585:10: note: insert an explicit cast to silence this issue
-  585 |                         1, 1, blackKeyEnd - 0.4,
-      |                               ^~~~~~~~~~~~~~~~~
-      |                               static_cast<float>( )
+[121/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererMIDITrail.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererMIDITrail.cpp:19:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.h:27:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    27 |                         ImGui::TextWrapped(label);
@@ -2507,8 +2484,8 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
    27 |                         ImGui::TextWrapped(label);
       |                                            ^
       |                                            "%s", 
-9 warnings and 12 errors generated.
-[121/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererPFA.cpp.o
+9 warnings generated.
+[122/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererPFA.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/MIDIRendererPFA.cpp:11:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.h:27:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    27 |                         ImGui::TextWrapped(label);
@@ -2558,7 +2535,7 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                            ^
       |                                            "%s", 
 5 warnings generated.
-[122/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererSynthesia.cpp.o
+[123/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererSynthesia.cpp.o
 In file included from <built-in>:1:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx:5:
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/pch.h:32:
@@ -2660,12 +2637,12 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                            ^
       |                                            "%s", 
 9 warnings generated.
-[123/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererVelocities.cpp.o
-[124/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/Buffers.cpp.o
-[125/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/OBJMesh.cpp.o
-[126/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/Shaders.cpp.o
-[127/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/TextureArray.cpp.o
-[128/344] Building CXX object CMakeFiles/Comet.dir/Render/Renderer/AbstractMIDIRenderer.cpp.o
+[124/344] Building CXX object CMakeFiles/Comet.dir/Render/MIDIRendererVelocities.cpp.o
+[125/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/Buffers.cpp.o
+[126/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/OBJMesh.cpp.o
+[127/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/Shaders.cpp.o
+[128/344] Building CXX object CMakeFiles/Comet.dir/Render/RenderEngine/TextureArray.cpp.o
+[129/344] Building CXX object CMakeFiles/Comet.dir/Render/Renderer/AbstractMIDIRenderer.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/Renderer/AbstractMIDIRenderer.cpp:10:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.h:27:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    27 |                         ImGui::TextWrapped(label);
@@ -2715,15 +2692,15 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                                   ^
       |                                                   "%s", 
 5 warnings generated.
-[129/344] Building CXX object CMakeFiles/Comet.dir/Render/Renderer/NoteCuller.cpp.o
-[130/344] Building CXX object CMakeFiles/Comet.dir/Render/Renderer/PrimitiveDrawer.cpp.o
-[131/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/AbstractOverlayRenderer.cpp.o
-[132/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/NoteCounterInfo.cpp.o
+[130/344] Building CXX object CMakeFiles/Comet.dir/Render/Renderer/NoteCuller.cpp.o
+[131/344] Building CXX object CMakeFiles/Comet.dir/Render/Renderer/PrimitiveDrawer.cpp.o
+[132/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/AbstractOverlayRenderer.cpp.o
+[133/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/NoteCounterInfo.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/NoteCounter/NoteCounterInfo.cpp:1:9: warning: #pragma once in main file [-Wpragma-once-outside-header]
     1 | #pragma once
       |         ^
 1 warning generated.
-[133/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/NoteCounterRenderer.cpp.o
+[134/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/NoteCounterRenderer.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/NoteCounter/NoteCounterRenderer.cpp:19:14: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    19 |         ImGui::Text(label);
       |                     ^~~~~
@@ -2739,8 +2716,8 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                             ^
       |                             "%s", 
 2 warnings generated.
-[134/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/GraphOverlayRenderer.cpp.o
-[135/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/StatsOverlayRenderer.cpp.o
+[135/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/GraphOverlayRenderer.cpp.o
+[136/344] Building CXX object CMakeFiles/Comet.dir/Render/NoteCounter/StatsOverlayRenderer.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Render/NoteCounter/StatsOverlayRenderer.cpp:99:17: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    99 |                                 ImGui::Text(rows[i].label.c_str());
       |                                             ^~~~~~~~~~~~~~~~~~~~~
@@ -2749,22 +2726,13 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                             ^
       |                                             "%s", 
 1 warning generated.
-[136/344] Building CXX object CMakeFiles/Comet.dir/Telemetry/CometLog.cpp.o
-[137/344] Building CXX object CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o
-FAILED: [code=1] CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o 
-/usr/bin/c++ -DCOMET_MOD_BUILD -DCURL_STATICLIB -DGL_SILENCE_DEPRECATION -DHWY_STATIC_DEFINE -DMINIZ_STATIC_DEFINE -DTOOLCHAIN_MISS_ASM_HWCAP_H -DTOOLCHAIN_MISS_SYS_AUXV_H -DYAML_CPP_STATIC_DEFINE -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/imgui_knobs-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/hwy-src -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/nfd-src/src/include -I/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/_deps/glad-build/include -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include -iframework /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/miniz -isystem /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/vcpkg_installed/arm64-osx/include/rtmidi -isystem /opt/homebrew/include -O3 -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=14.0 -O3 -Winvalid-pch -Xclang -include-pch -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx.pch -Xclang -include -Xclang /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/build/CMakeFiles/Comet.dir/cmake_pch.hxx -MD -MT CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o -MF CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o.d -o CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o -c /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Telemetry/CrashReporter.cpp
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Telemetry/CrashReporter.cpp:1899:36: error: use of undeclared identifier 'GetCurrentThreadId'
- 1899 |                         fault.threadId = std::to_string(GetCurrentThreadId());
-      |                                                         ^
-/Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/Telemetry/CrashReporter.cpp:1939:36: error: use of undeclared identifier 'GetCurrentThreadId'
- 1939 |                         fault.threadId = std::to_string(GetCurrentThreadId());
-      |                                                         ^
-2 errors generated.
-[138/344] Building CXX object CMakeFiles/Comet.dir/FFmpeg/FFmpegCommandBuilder.cpp.o
-[139/344] Building CXX object CMakeFiles/Comet.dir/FFmpeg/FFmpegGPU.cpp.o
-[140/344] Building CXX object CMakeFiles/Comet.dir/Concurrency/ThreadPool.cpp.o
-[141/344] Building CXX object CMakeFiles/Comet.dir/ColorPalette/ColorPaletteList.cpp.o
-[142/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Layout/ForumLayout.cpp.o
+[137/344] Building CXX object CMakeFiles/Comet.dir/Telemetry/CometLog.cpp.o
+[138/344] Building CXX object CMakeFiles/Comet.dir/Telemetry/CrashReporter.cpp.o
+[139/344] Building CXX object CMakeFiles/Comet.dir/FFmpeg/FFmpegCommandBuilder.cpp.o
+[140/344] Building CXX object CMakeFiles/Comet.dir/FFmpeg/FFmpegGPU.cpp.o
+[141/344] Building CXX object CMakeFiles/Comet.dir/Concurrency/ThreadPool.cpp.o
+[142/344] Building CXX object CMakeFiles/Comet.dir/ColorPalette/ColorPaletteList.cpp.o
+[143/344] Building CXX object CMakeFiles/Comet.dir/App/UI/Layout/ForumLayout.cpp.o
 In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.cpp:2:
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/UI/Layout/ForumLayout.h:43:23: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
    43 |                         ImGui::TextWrapped(label);
@@ -2821,9 +2789,9 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
       |                                            ^
       |                                            "%s", 
 6 warnings generated.
-[143/344] Building CXX object CMakeFiles/Comet.dir/App/Localization/Localization.cpp.o
-[144/344] Building CXX object CMakeFiles/Comet.dir/IO/MappedFile.cpp.o
-[145/344] Building CXX object CMakeFiles/Comet.dir/App/WindowSystem.cpp.o
+[144/344] Building CXX object CMakeFiles/Comet.dir/App/Localization/Localization.cpp.o
+[145/344] Building CXX object CMakeFiles/Comet.dir/IO/MappedFile.cpp.o
+[146/344] Building CXX object CMakeFiles/Comet.dir/App/WindowSystem.cpp.o
 /Users/runner/work/Comet-systematics-MOD/Comet-systematics-MOD/App/WindowSystem.cpp:83:60: warning: 'u8path<const char *, 0>' is deprecated [-Wdeprecated-declarations]
    83 |                                 if (!std::filesystem::is_regular_file(std::filesystem::u8path(paths[i]), ec))
       |                                                                                        ^
@@ -2837,10 +2805,10 @@ In file included from /Users/runner/work/Comet-systematics-MOD/Comet-systematics
   696 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
       |                                                 ^
 1 warning generated.
-[146/344] Building OBJCXX object CMakeFiles/Comet.dir/App/NativeOwner.mm.o
-[147/344] Building CXX object CMakeFiles/Comet.dir/_deps/imgui_knobs-src/imgui-knobs.cpp.o
-[148/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_list_targets.dir/hwy/tests/list_targets.cc.o
-[149/344] Linking CXX executable _deps/hwy-build/hwy_list_targets
+[147/344] Building OBJCXX object CMakeFiles/Comet.dir/App/NativeOwner.mm.o
+[148/344] Building CXX object CMakeFiles/Comet.dir/_deps/imgui_knobs-src/imgui-knobs.cpp.o
+[149/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_list_targets.dir/hwy/tests/list_targets.cc.o
+[150/344] Linking CXX executable _deps/hwy-build/hwy_list_targets
 Compiler: Clang 1901
 Target attributes: +aes
 Config: emu128:0 scalar:0 static:0 all_attain:0 is_test:0
@@ -2854,291 +2822,291 @@ HWY_BROKEN_TARGETS:     AVX10_2 SVE2_128 SVE_256 SVE2 SVE
 HWY_DISABLED_TARGETS:  
 CPU supports:           NEON NEON_WITHOUT_AES EMU128 SCALAR
 CPU: ?
-[150/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_benchmark.dir/hwy/examples/benchmark.cc.o
-[151/344] Linking CXX executable _deps/hwy-build/examples/hwy_benchmark
-[152/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_profiler_example.dir/hwy/examples/profiler_example.cc.o
-[153/344] Linking CXX executable _deps/hwy-build/examples/hwy_profiler_example
+[151/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_benchmark.dir/hwy/examples/benchmark.cc.o
+[152/344] Linking CXX executable _deps/hwy-build/examples/hwy_benchmark
+[153/344] Building CXX object _deps/hwy-build/CMakeFiles/hwy_profiler_example.dir/hwy/examples/profiler_example.cc.o
+[154/344] Linking CXX executable _deps/hwy-build/examples/hwy_profiler_example
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a'
-[154/344] Building CXX object _deps/hwy-build/CMakeFiles/sum_array_simple.dir/hwy/examples/sum_array_simple.cc.o
-[155/344] Linking CXX executable _deps/hwy-build/examples/sum_array_simple
-[156/344] Building CXX object _deps/hwy-build/CMakeFiles/sum_array_advanced.dir/hwy/examples/sum_array_advanced.cc.o
-[157/344] Linking CXX executable _deps/hwy-build/examples/sum_array_advanced
-[158/344] Building CXX object _deps/hwy-build/CMakeFiles/abort_test.dir/hwy/abort_test.cc.o
-[159/344] Linking CXX executable _deps/hwy-build/tests/abort_test
+[155/344] Building CXX object _deps/hwy-build/CMakeFiles/sum_array_simple.dir/hwy/examples/sum_array_simple.cc.o
+[156/344] Linking CXX executable _deps/hwy-build/examples/sum_array_simple
+[157/344] Building CXX object _deps/hwy-build/CMakeFiles/sum_array_advanced.dir/hwy/examples/sum_array_advanced.cc.o
+[158/344] Linking CXX executable _deps/hwy-build/examples/sum_array_advanced
+[159/344] Building CXX object _deps/hwy-build/CMakeFiles/abort_test.dir/hwy/abort_test.cc.o
+[160/344] Linking CXX executable _deps/hwy-build/tests/abort_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[160/344] Building CXX object _deps/hwy-build/CMakeFiles/aligned_allocator_test.dir/hwy/aligned_allocator_test.cc.o
-[161/344] Linking CXX executable _deps/hwy-build/tests/aligned_allocator_test
+[161/344] Building CXX object _deps/hwy-build/CMakeFiles/aligned_allocator_test.dir/hwy/aligned_allocator_test.cc.o
+[162/344] Linking CXX executable _deps/hwy-build/tests/aligned_allocator_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[162/344] Building CXX object _deps/hwy-build/CMakeFiles/base_test.dir/hwy/base_test.cc.o
-[163/344] Linking CXX executable _deps/hwy-build/tests/base_test
+[163/344] Building CXX object _deps/hwy-build/CMakeFiles/base_test.dir/hwy/base_test.cc.o
+[164/344] Linking CXX executable _deps/hwy-build/tests/base_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[164/344] Building CXX object _deps/hwy-build/CMakeFiles/bit_set_test.dir/hwy/bit_set_test.cc.o
-[165/344] Linking CXX executable _deps/hwy-build/tests/bit_set_test
+[165/344] Building CXX object _deps/hwy-build/CMakeFiles/bit_set_test.dir/hwy/bit_set_test.cc.o
+[166/344] Linking CXX executable _deps/hwy-build/tests/bit_set_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[166/344] Building CXX object _deps/hwy-build/CMakeFiles/highway_test.dir/hwy/highway_test.cc.o
-[167/344] Linking CXX executable _deps/hwy-build/tests/highway_test
+[167/344] Building CXX object _deps/hwy-build/CMakeFiles/highway_test.dir/hwy/highway_test.cc.o
+[168/344] Linking CXX executable _deps/hwy-build/tests/highway_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[168/344] Building CXX object _deps/hwy-build/CMakeFiles/nanobenchmark_test.dir/hwy/nanobenchmark_test.cc.o
-[169/344] Linking CXX executable _deps/hwy-build/tests/nanobenchmark_test
+[169/344] Building CXX object _deps/hwy-build/CMakeFiles/nanobenchmark_test.dir/hwy/nanobenchmark_test.cc.o
+[170/344] Linking CXX executable _deps/hwy-build/tests/nanobenchmark_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[170/344] Building CXX object _deps/hwy-build/CMakeFiles/perf_counters_test.dir/hwy/perf_counters_test.cc.o
-[171/344] Linking CXX executable _deps/hwy-build/tests/perf_counters_test
+[171/344] Building CXX object _deps/hwy-build/CMakeFiles/perf_counters_test.dir/hwy/perf_counters_test.cc.o
+[172/344] Linking CXX executable _deps/hwy-build/tests/perf_counters_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[172/344] Building CXX object _deps/hwy-build/CMakeFiles/targets_test.dir/hwy/targets_test.cc.o
-[173/344] Linking CXX executable _deps/hwy-build/tests/targets_test
+[173/344] Building CXX object _deps/hwy-build/CMakeFiles/targets_test.dir/hwy/targets_test.cc.o
+[174/344] Linking CXX executable _deps/hwy-build/tests/targets_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[174/344] Building CXX object _deps/hwy-build/CMakeFiles/skeleton_test.dir/hwy/examples/skeleton_test.cc.o
-[175/344] Building CXX object _deps/hwy-build/CMakeFiles/skeleton_test.dir/hwy/examples/skeleton.cc.o
-[176/344] Linking CXX executable _deps/hwy-build/tests/skeleton_test
+[175/344] Building CXX object _deps/hwy-build/CMakeFiles/skeleton_test.dir/hwy/examples/skeleton_test.cc.o
+[176/344] Building CXX object _deps/hwy-build/CMakeFiles/skeleton_test.dir/hwy/examples/skeleton.cc.o
+[177/344] Linking CXX executable _deps/hwy-build/tests/skeleton_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[177/344] Building CXX object _deps/hwy-build/CMakeFiles/arithmetic_test.dir/hwy/tests/arithmetic_test.cc.o
-[178/344] Linking CXX executable _deps/hwy-build/tests/arithmetic_test
+[178/344] Building CXX object _deps/hwy-build/CMakeFiles/arithmetic_test.dir/hwy/tests/arithmetic_test.cc.o
+[179/344] Linking CXX executable _deps/hwy-build/tests/arithmetic_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[179/344] Building CXX object _deps/hwy-build/CMakeFiles/bit_permute_test.dir/hwy/tests/bit_permute_test.cc.o
-[180/344] Linking CXX executable _deps/hwy-build/tests/bit_permute_test
+[180/344] Building CXX object _deps/hwy-build/CMakeFiles/bit_permute_test.dir/hwy/tests/bit_permute_test.cc.o
+[181/344] Linking CXX executable _deps/hwy-build/tests/bit_permute_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[181/344] Building CXX object _deps/hwy-build/CMakeFiles/blockwise_combine_test.dir/hwy/tests/blockwise_combine_test.cc.o
-[182/344] Linking CXX executable _deps/hwy-build/tests/blockwise_combine_test
+[182/344] Building CXX object _deps/hwy-build/CMakeFiles/blockwise_combine_test.dir/hwy/tests/blockwise_combine_test.cc.o
+[183/344] Linking CXX executable _deps/hwy-build/tests/blockwise_combine_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[183/344] Building CXX object _deps/hwy-build/CMakeFiles/blockwise_shift_test.dir/hwy/tests/blockwise_shift_test.cc.o
-[184/344] Linking CXX executable _deps/hwy-build/tests/blockwise_shift_test
+[184/344] Building CXX object _deps/hwy-build/CMakeFiles/blockwise_shift_test.dir/hwy/tests/blockwise_shift_test.cc.o
+[185/344] Linking CXX executable _deps/hwy-build/tests/blockwise_shift_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[185/344] Building CXX object _deps/hwy-build/CMakeFiles/blockwise_test.dir/hwy/tests/blockwise_test.cc.o
-[186/344] Linking CXX executable _deps/hwy-build/tests/blockwise_test
+[186/344] Building CXX object _deps/hwy-build/CMakeFiles/blockwise_test.dir/hwy/tests/blockwise_test.cc.o
+[187/344] Linking CXX executable _deps/hwy-build/tests/blockwise_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[187/344] Building CXX object _deps/hwy-build/CMakeFiles/cast_test.dir/hwy/tests/cast_test.cc.o
-[188/344] Linking CXX executable _deps/hwy-build/tests/cast_test
+[188/344] Building CXX object _deps/hwy-build/CMakeFiles/cast_test.dir/hwy/tests/cast_test.cc.o
+[189/344] Linking CXX executable _deps/hwy-build/tests/cast_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[189/344] Building CXX object _deps/hwy-build/CMakeFiles/combine_test.dir/hwy/tests/combine_test.cc.o
-[190/344] Linking CXX executable _deps/hwy-build/tests/combine_test
+[190/344] Building CXX object _deps/hwy-build/CMakeFiles/combine_test.dir/hwy/tests/combine_test.cc.o
+[191/344] Linking CXX executable _deps/hwy-build/tests/combine_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[191/344] Building CXX object _deps/hwy-build/CMakeFiles/compare_128_test.dir/hwy/tests/compare_128_test.cc.o
-[192/344] Linking CXX executable _deps/hwy-build/tests/compare_128_test
+[192/344] Building CXX object _deps/hwy-build/CMakeFiles/compare_128_test.dir/hwy/tests/compare_128_test.cc.o
+[193/344] Linking CXX executable _deps/hwy-build/tests/compare_128_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[193/344] Building CXX object _deps/hwy-build/CMakeFiles/compare_test.dir/hwy/tests/compare_test.cc.o
-[194/344] Linking CXX executable _deps/hwy-build/tests/compare_test
+[194/344] Building CXX object _deps/hwy-build/CMakeFiles/compare_test.dir/hwy/tests/compare_test.cc.o
+[195/344] Linking CXX executable _deps/hwy-build/tests/compare_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[195/344] Building CXX object _deps/hwy-build/CMakeFiles/complex_arithmetic_test.dir/hwy/tests/complex_arithmetic_test.cc.o
-[196/344] Linking CXX executable _deps/hwy-build/tests/complex_arithmetic_test
+[196/344] Building CXX object _deps/hwy-build/CMakeFiles/complex_arithmetic_test.dir/hwy/tests/complex_arithmetic_test.cc.o
+[197/344] Linking CXX executable _deps/hwy-build/tests/complex_arithmetic_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[197/344] Building CXX object _deps/hwy-build/CMakeFiles/compress_test.dir/hwy/tests/compress_test.cc.o
-[198/344] Linking CXX executable _deps/hwy-build/tests/compress_test
+[198/344] Building CXX object _deps/hwy-build/CMakeFiles/compress_test.dir/hwy/tests/compress_test.cc.o
+[199/344] Linking CXX executable _deps/hwy-build/tests/compress_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[199/344] Building CXX object _deps/hwy-build/CMakeFiles/concat_test.dir/hwy/tests/concat_test.cc.o
-[200/344] Linking CXX executable _deps/hwy-build/tests/concat_test
+[200/344] Building CXX object _deps/hwy-build/CMakeFiles/concat_test.dir/hwy/tests/concat_test.cc.o
+[201/344] Linking CXX executable _deps/hwy-build/tests/concat_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[201/344] Building CXX object _deps/hwy-build/CMakeFiles/convert_test.dir/hwy/tests/convert_test.cc.o
-[202/344] Linking CXX executable _deps/hwy-build/tests/convert_test
+[202/344] Building CXX object _deps/hwy-build/CMakeFiles/convert_test.dir/hwy/tests/convert_test.cc.o
+[203/344] Linking CXX executable _deps/hwy-build/tests/convert_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[203/344] Building CXX object _deps/hwy-build/CMakeFiles/count_test.dir/hwy/tests/count_test.cc.o
-[204/344] Linking CXX executable _deps/hwy-build/tests/count_test
+[204/344] Building CXX object _deps/hwy-build/CMakeFiles/count_test.dir/hwy/tests/count_test.cc.o
+[205/344] Linking CXX executable _deps/hwy-build/tests/count_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[205/344] Building CXX object _deps/hwy-build/CMakeFiles/crypto_test.dir/hwy/tests/crypto_test.cc.o
-[206/344] Linking CXX executable _deps/hwy-build/tests/crypto_test
+[206/344] Building CXX object _deps/hwy-build/CMakeFiles/crypto_test.dir/hwy/tests/crypto_test.cc.o
+[207/344] Linking CXX executable _deps/hwy-build/tests/crypto_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[207/344] Building CXX object _deps/hwy-build/CMakeFiles/demote_test.dir/hwy/tests/demote_test.cc.o
-[208/344] Linking CXX executable _deps/hwy-build/tests/demote_test
+[208/344] Building CXX object _deps/hwy-build/CMakeFiles/demote_test.dir/hwy/tests/demote_test.cc.o
+[209/344] Linking CXX executable _deps/hwy-build/tests/demote_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[209/344] Building CXX object _deps/hwy-build/CMakeFiles/div_test.dir/hwy/tests/div_test.cc.o
-[210/344] Linking CXX executable _deps/hwy-build/tests/div_test
+[210/344] Building CXX object _deps/hwy-build/CMakeFiles/div_test.dir/hwy/tests/div_test.cc.o
+[211/344] Linking CXX executable _deps/hwy-build/tests/div_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[211/344] Building CXX object _deps/hwy-build/CMakeFiles/dup128_vec_test.dir/hwy/tests/dup128_vec_test.cc.o
-[212/344] Linking CXX executable _deps/hwy-build/tests/dup128_vec_test
+[212/344] Building CXX object _deps/hwy-build/CMakeFiles/dup128_vec_test.dir/hwy/tests/dup128_vec_test.cc.o
+[213/344] Linking CXX executable _deps/hwy-build/tests/dup128_vec_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[213/344] Building CXX object _deps/hwy-build/CMakeFiles/expand_test.dir/hwy/tests/expand_test.cc.o
-[214/344] Linking CXX executable _deps/hwy-build/tests/expand_test
+[214/344] Building CXX object _deps/hwy-build/CMakeFiles/expand_test.dir/hwy/tests/expand_test.cc.o
+[215/344] Linking CXX executable _deps/hwy-build/tests/expand_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[215/344] Building CXX object _deps/hwy-build/CMakeFiles/float_test.dir/hwy/tests/float_test.cc.o
-[216/344] Linking CXX executable _deps/hwy-build/tests/float_test
+[216/344] Building CXX object _deps/hwy-build/CMakeFiles/float_test.dir/hwy/tests/float_test.cc.o
+[217/344] Linking CXX executable _deps/hwy-build/tests/float_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[217/344] Building CXX object _deps/hwy-build/CMakeFiles/fma_test.dir/hwy/tests/fma_test.cc.o
-[218/344] Linking CXX executable _deps/hwy-build/tests/fma_test
+[218/344] Building CXX object _deps/hwy-build/CMakeFiles/fma_test.dir/hwy/tests/fma_test.cc.o
+[219/344] Linking CXX executable _deps/hwy-build/tests/fma_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[219/344] Building CXX object _deps/hwy-build/CMakeFiles/foreach_vec_test.dir/hwy/tests/foreach_vec_test.cc.o
-[220/344] Linking CXX executable _deps/hwy-build/tests/foreach_vec_test
+[220/344] Building CXX object _deps/hwy-build/CMakeFiles/foreach_vec_test.dir/hwy/tests/foreach_vec_test.cc.o
+[221/344] Linking CXX executable _deps/hwy-build/tests/foreach_vec_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[221/344] Building CXX object _deps/hwy-build/CMakeFiles/if_test.dir/hwy/tests/if_test.cc.o
-[222/344] Linking CXX executable _deps/hwy-build/tests/if_test
+[222/344] Building CXX object _deps/hwy-build/CMakeFiles/if_test.dir/hwy/tests/if_test.cc.o
+[223/344] Linking CXX executable _deps/hwy-build/tests/if_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[223/344] Building CXX object _deps/hwy-build/CMakeFiles/in_range_float_to_int_conv_test.dir/hwy/tests/in_range_float_to_int_conv_test.cc.o
-[224/344] Linking CXX executable _deps/hwy-build/tests/in_range_float_to_int_conv_test
+[224/344] Building CXX object _deps/hwy-build/CMakeFiles/in_range_float_to_int_conv_test.dir/hwy/tests/in_range_float_to_int_conv_test.cc.o
+[225/344] Linking CXX executable _deps/hwy-build/tests/in_range_float_to_int_conv_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[225/344] Building CXX object _deps/hwy-build/CMakeFiles/interleaved_test.dir/hwy/tests/interleaved_test.cc.o
-[226/344] Linking CXX executable _deps/hwy-build/tests/interleaved_test
+[226/344] Building CXX object _deps/hwy-build/CMakeFiles/interleaved_test.dir/hwy/tests/interleaved_test.cc.o
+[227/344] Linking CXX executable _deps/hwy-build/tests/interleaved_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[227/344] Building CXX object _deps/hwy-build/CMakeFiles/logical_test.dir/hwy/tests/logical_test.cc.o
-[228/344] Linking CXX executable _deps/hwy-build/tests/logical_test
+[228/344] Building CXX object _deps/hwy-build/CMakeFiles/logical_test.dir/hwy/tests/logical_test.cc.o
+[229/344] Linking CXX executable _deps/hwy-build/tests/logical_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[229/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_combine_test.dir/hwy/tests/mask_combine_test.cc.o
-[230/344] Linking CXX executable _deps/hwy-build/tests/mask_combine_test
+[230/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_combine_test.dir/hwy/tests/mask_combine_test.cc.o
+[231/344] Linking CXX executable _deps/hwy-build/tests/mask_combine_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[231/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_convert_test.dir/hwy/tests/mask_convert_test.cc.o
-[232/344] Linking CXX executable _deps/hwy-build/tests/mask_convert_test
+[232/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_convert_test.dir/hwy/tests/mask_convert_test.cc.o
+[233/344] Linking CXX executable _deps/hwy-build/tests/mask_convert_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[233/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_mem_test.dir/hwy/tests/mask_mem_test.cc.o
-[234/344] Linking CXX executable _deps/hwy-build/tests/mask_mem_test
+[234/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_mem_test.dir/hwy/tests/mask_mem_test.cc.o
+[235/344] Linking CXX executable _deps/hwy-build/tests/mask_mem_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[235/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_set_test.dir/hwy/tests/mask_set_test.cc.o
-[236/344] Linking CXX executable _deps/hwy-build/tests/mask_set_test
+[236/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_set_test.dir/hwy/tests/mask_set_test.cc.o
+[237/344] Linking CXX executable _deps/hwy-build/tests/mask_set_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[237/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_slide_test.dir/hwy/tests/mask_slide_test.cc.o
-[238/344] Linking CXX executable _deps/hwy-build/tests/mask_slide_test
+[238/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_slide_test.dir/hwy/tests/mask_slide_test.cc.o
+[239/344] Linking CXX executable _deps/hwy-build/tests/mask_slide_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[239/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_test.dir/hwy/tests/mask_test.cc.o
-[240/344] Linking CXX executable _deps/hwy-build/tests/mask_test
+[240/344] Building CXX object _deps/hwy-build/CMakeFiles/mask_test.dir/hwy/tests/mask_test.cc.o
+[241/344] Linking CXX executable _deps/hwy-build/tests/mask_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[241/344] Building CXX object _deps/hwy-build/CMakeFiles/masked_arithmetic_test.dir/hwy/tests/masked_arithmetic_test.cc.o
-[242/344] Linking CXX executable _deps/hwy-build/tests/masked_arithmetic_test
+[242/344] Building CXX object _deps/hwy-build/CMakeFiles/masked_arithmetic_test.dir/hwy/tests/masked_arithmetic_test.cc.o
+[243/344] Linking CXX executable _deps/hwy-build/tests/masked_arithmetic_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[243/344] Building CXX object _deps/hwy-build/CMakeFiles/masked_compare_test.dir/hwy/tests/masked_compare_test.cc.o
-[244/344] Linking CXX executable _deps/hwy-build/tests/masked_compare_test
+[244/344] Building CXX object _deps/hwy-build/CMakeFiles/masked_compare_test.dir/hwy/tests/masked_compare_test.cc.o
+[245/344] Linking CXX executable _deps/hwy-build/tests/masked_compare_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[245/344] Building CXX object _deps/hwy-build/CMakeFiles/masked_minmax_test.dir/hwy/tests/masked_minmax_test.cc.o
-[246/344] Linking CXX executable _deps/hwy-build/tests/masked_minmax_test
+[246/344] Building CXX object _deps/hwy-build/CMakeFiles/masked_minmax_test.dir/hwy/tests/masked_minmax_test.cc.o
+[247/344] Linking CXX executable _deps/hwy-build/tests/masked_minmax_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[247/344] Building CXX object _deps/hwy-build/CMakeFiles/memory_test.dir/hwy/tests/memory_test.cc.o
-[248/344] Linking CXX executable _deps/hwy-build/tests/memory_test
+[248/344] Building CXX object _deps/hwy-build/CMakeFiles/memory_test.dir/hwy/tests/memory_test.cc.o
+[249/344] Linking CXX executable _deps/hwy-build/tests/memory_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[249/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_magnitude_test.dir/hwy/tests/minmax_magnitude_test.cc.o
-[250/344] Linking CXX executable _deps/hwy-build/tests/minmax_magnitude_test
+[250/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_magnitude_test.dir/hwy/tests/minmax_magnitude_test.cc.o
+[251/344] Linking CXX executable _deps/hwy-build/tests/minmax_magnitude_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[251/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_number_test.dir/hwy/tests/minmax_number_test.cc.o
-[252/344] Linking CXX executable _deps/hwy-build/tests/minmax_number_test
+[252/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_number_test.dir/hwy/tests/minmax_number_test.cc.o
+[253/344] Linking CXX executable _deps/hwy-build/tests/minmax_number_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[253/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_test.dir/hwy/tests/minmax_test.cc.o
-[254/344] Linking CXX executable _deps/hwy-build/tests/minmax_test
+[254/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_test.dir/hwy/tests/minmax_test.cc.o
+[255/344] Linking CXX executable _deps/hwy-build/tests/minmax_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[255/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax128_test.dir/hwy/tests/minmax128_test.cc.o
-[256/344] Linking CXX executable _deps/hwy-build/tests/minmax128_test
+[256/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax128_test.dir/hwy/tests/minmax128_test.cc.o
+[257/344] Linking CXX executable _deps/hwy-build/tests/minmax128_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[257/344] Building CXX object _deps/hwy-build/CMakeFiles/mul_by_pow2_test.dir/hwy/tests/mul_by_pow2_test.cc.o
-[258/344] Linking CXX executable _deps/hwy-build/tests/mul_by_pow2_test
+[258/344] Building CXX object _deps/hwy-build/CMakeFiles/mul_by_pow2_test.dir/hwy/tests/mul_by_pow2_test.cc.o
+[259/344] Linking CXX executable _deps/hwy-build/tests/mul_by_pow2_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[259/344] Building CXX object _deps/hwy-build/CMakeFiles/mul_pairwise_test.dir/hwy/tests/mul_pairwise_test.cc.o
-[260/344] Linking CXX executable _deps/hwy-build/tests/mul_pairwise_test
+[260/344] Building CXX object _deps/hwy-build/CMakeFiles/mul_pairwise_test.dir/hwy/tests/mul_pairwise_test.cc.o
+[261/344] Linking CXX executable _deps/hwy-build/tests/mul_pairwise_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[261/344] Building CXX object _deps/hwy-build/CMakeFiles/mul_test.dir/hwy/tests/mul_test.cc.o
-[262/344] Linking CXX executable _deps/hwy-build/tests/mul_test
+[262/344] Building CXX object _deps/hwy-build/CMakeFiles/mul_test.dir/hwy/tests/mul_test.cc.o
+[263/344] Linking CXX executable _deps/hwy-build/tests/mul_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[263/344] Building CXX object _deps/hwy-build/CMakeFiles/neg_test.dir/hwy/tests/neg_test.cc.o
-[264/344] Linking CXX executable _deps/hwy-build/tests/neg_test
+[264/344] Building CXX object _deps/hwy-build/CMakeFiles/neg_test.dir/hwy/tests/neg_test.cc.o
+[265/344] Linking CXX executable _deps/hwy-build/tests/neg_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[265/344] Building CXX object _deps/hwy-build/CMakeFiles/reduction_test.dir/hwy/tests/reduction_test.cc.o
-[266/344] Linking CXX executable _deps/hwy-build/tests/reduction_test
+[266/344] Building CXX object _deps/hwy-build/CMakeFiles/reduction_test.dir/hwy/tests/reduction_test.cc.o
+[267/344] Linking CXX executable _deps/hwy-build/tests/reduction_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[267/344] Building CXX object _deps/hwy-build/CMakeFiles/resize_test.dir/hwy/tests/resize_test.cc.o
-[268/344] Linking CXX executable _deps/hwy-build/tests/resize_test
+[268/344] Building CXX object _deps/hwy-build/CMakeFiles/resize_test.dir/hwy/tests/resize_test.cc.o
+[269/344] Linking CXX executable _deps/hwy-build/tests/resize_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[269/344] Building CXX object _deps/hwy-build/CMakeFiles/reverse_test.dir/hwy/tests/reverse_test.cc.o
-[270/344] Linking CXX executable _deps/hwy-build/tests/reverse_test
+[270/344] Building CXX object _deps/hwy-build/CMakeFiles/reverse_test.dir/hwy/tests/reverse_test.cc.o
+[271/344] Linking CXX executable _deps/hwy-build/tests/reverse_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[271/344] Building CXX object _deps/hwy-build/CMakeFiles/rotate_test.dir/hwy/tests/rotate_test.cc.o
-[272/344] Linking CXX executable _deps/hwy-build/tests/rotate_test
+[272/344] Building CXX object _deps/hwy-build/CMakeFiles/rotate_test.dir/hwy/tests/rotate_test.cc.o
+[273/344] Linking CXX executable _deps/hwy-build/tests/rotate_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[273/344] Building CXX object _deps/hwy-build/CMakeFiles/saturated_test.dir/hwy/tests/saturated_test.cc.o
-[274/344] Linking CXX executable _deps/hwy-build/tests/saturated_test
+[274/344] Building CXX object _deps/hwy-build/CMakeFiles/saturated_test.dir/hwy/tests/saturated_test.cc.o
+[275/344] Linking CXX executable _deps/hwy-build/tests/saturated_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[275/344] Building CXX object _deps/hwy-build/CMakeFiles/shift_test.dir/hwy/tests/shift_test.cc.o
-[276/344] Linking CXX executable _deps/hwy-build/tests/shift_test
+[276/344] Building CXX object _deps/hwy-build/CMakeFiles/shift_test.dir/hwy/tests/shift_test.cc.o
+[277/344] Linking CXX executable _deps/hwy-build/tests/shift_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[277/344] Building CXX object _deps/hwy-build/CMakeFiles/shuffle4_test.dir/hwy/tests/shuffle4_test.cc.o
-[278/344] Linking CXX executable _deps/hwy-build/tests/shuffle4_test
+[278/344] Building CXX object _deps/hwy-build/CMakeFiles/shuffle4_test.dir/hwy/tests/shuffle4_test.cc.o
+[279/344] Linking CXX executable _deps/hwy-build/tests/shuffle4_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[279/344] Building CXX object _deps/hwy-build/CMakeFiles/sign_test.dir/hwy/tests/sign_test.cc.o
-[280/344] Linking CXX executable _deps/hwy-build/tests/sign_test
+[280/344] Building CXX object _deps/hwy-build/CMakeFiles/sign_test.dir/hwy/tests/sign_test.cc.o
+[281/344] Linking CXX executable _deps/hwy-build/tests/sign_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[281/344] Building CXX object _deps/hwy-build/CMakeFiles/slide_up_down_test.dir/hwy/tests/slide_up_down_test.cc.o
-[282/344] Linking CXX executable _deps/hwy-build/tests/slide_up_down_test
+[282/344] Building CXX object _deps/hwy-build/CMakeFiles/slide_up_down_test.dir/hwy/tests/slide_up_down_test.cc.o
+[283/344] Linking CXX executable _deps/hwy-build/tests/slide_up_down_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[283/344] Building CXX object _deps/hwy-build/CMakeFiles/sums_abs_diff_test.dir/hwy/tests/sums_abs_diff_test.cc.o
-[284/344] Linking CXX executable _deps/hwy-build/tests/sums_abs_diff_test
+[284/344] Building CXX object _deps/hwy-build/CMakeFiles/sums_abs_diff_test.dir/hwy/tests/sums_abs_diff_test.cc.o
+[285/344] Linking CXX executable _deps/hwy-build/tests/sums_abs_diff_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[285/344] Building CXX object _deps/hwy-build/CMakeFiles/swizzle_block_test.dir/hwy/tests/swizzle_block_test.cc.o
-[286/344] Linking CXX executable _deps/hwy-build/tests/swizzle_block_test
+[286/344] Building CXX object _deps/hwy-build/CMakeFiles/swizzle_block_test.dir/hwy/tests/swizzle_block_test.cc.o
+[287/344] Linking CXX executable _deps/hwy-build/tests/swizzle_block_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[287/344] Building CXX object _deps/hwy-build/CMakeFiles/swizzle_test.dir/hwy/tests/swizzle_test.cc.o
-[288/344] Linking CXX executable _deps/hwy-build/tests/swizzle_test
+[288/344] Building CXX object _deps/hwy-build/CMakeFiles/swizzle_test.dir/hwy/tests/swizzle_test.cc.o
+[289/344] Linking CXX executable _deps/hwy-build/tests/swizzle_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[289/344] Building CXX object _deps/hwy-build/CMakeFiles/table_test.dir/hwy/tests/table_test.cc.o
-[290/344] Linking CXX executable _deps/hwy-build/tests/table_test
+[290/344] Building CXX object _deps/hwy-build/CMakeFiles/table_test.dir/hwy/tests/table_test.cc.o
+[291/344] Linking CXX executable _deps/hwy-build/tests/table_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[291/344] Building CXX object _deps/hwy-build/CMakeFiles/test_util_test.dir/hwy/tests/test_util_test.cc.o
-[292/344] Linking CXX executable _deps/hwy-build/tests/test_util_test
+[292/344] Building CXX object _deps/hwy-build/CMakeFiles/test_util_test.dir/hwy/tests/test_util_test.cc.o
+[293/344] Linking CXX executable _deps/hwy-build/tests/test_util_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[293/344] Building CXX object _deps/hwy-build/CMakeFiles/truncate_test.dir/hwy/tests/truncate_test.cc.o
-[294/344] Linking CXX executable _deps/hwy-build/tests/truncate_test
+[294/344] Building CXX object _deps/hwy-build/CMakeFiles/truncate_test.dir/hwy/tests/truncate_test.cc.o
+[295/344] Linking CXX executable _deps/hwy-build/tests/truncate_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[295/344] Building CXX object _deps/hwy-build/CMakeFiles/tuple_test.dir/hwy/tests/tuple_test.cc.o
-[296/344] Linking CXX executable _deps/hwy-build/tests/tuple_test
+[296/344] Building CXX object _deps/hwy-build/CMakeFiles/tuple_test.dir/hwy/tests/tuple_test.cc.o
+[297/344] Linking CXX executable _deps/hwy-build/tests/tuple_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[297/344] Building CXX object _deps/hwy-build/CMakeFiles/widen_mul_test.dir/hwy/tests/widen_mul_test.cc.o
-[298/344] Linking CXX executable _deps/hwy-build/tests/widen_mul_test
+[298/344] Building CXX object _deps/hwy-build/CMakeFiles/widen_mul_test.dir/hwy/tests/widen_mul_test.cc.o
+[299/344] Linking CXX executable _deps/hwy-build/tests/widen_mul_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[299/344] Building CXX object _deps/hwy-build/CMakeFiles/auto_tune_test.dir/hwy/auto_tune_test.cc.o
-[300/344] Linking CXX executable _deps/hwy-build/tests/auto_tune_test
+[300/344] Building CXX object _deps/hwy-build/CMakeFiles/auto_tune_test.dir/hwy/auto_tune_test.cc.o
+[301/344] Linking CXX executable _deps/hwy-build/tests/auto_tune_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[301/344] Building CXX object _deps/hwy-build/CMakeFiles/copy_test.dir/hwy/contrib/algo/copy_test.cc.o
-[302/344] Linking CXX executable _deps/hwy-build/tests/copy_test
+[302/344] Building CXX object _deps/hwy-build/CMakeFiles/copy_test.dir/hwy/contrib/algo/copy_test.cc.o
+[303/344] Linking CXX executable _deps/hwy-build/tests/copy_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[303/344] Building CXX object _deps/hwy-build/CMakeFiles/count_value_test.dir/hwy/contrib/algo/count_value_test.cc.o
-[304/344] Linking CXX executable _deps/hwy-build/tests/count_value_test
+[304/344] Building CXX object _deps/hwy-build/CMakeFiles/count_value_test.dir/hwy/contrib/algo/count_value_test.cc.o
+[305/344] Linking CXX executable _deps/hwy-build/tests/count_value_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[305/344] Building CXX object _deps/hwy-build/CMakeFiles/find_test.dir/hwy/contrib/algo/find_test.cc.o
-[306/344] Linking CXX executable _deps/hwy-build/tests/find_test
+[306/344] Building CXX object _deps/hwy-build/CMakeFiles/find_test.dir/hwy/contrib/algo/find_test.cc.o
+[307/344] Linking CXX executable _deps/hwy-build/tests/find_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[307/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_value_test.dir/hwy/contrib/algo/minmax_value_test.cc.o
-[308/344] Linking CXX executable _deps/hwy-build/tests/minmax_value_test
+[308/344] Building CXX object _deps/hwy-build/CMakeFiles/minmax_value_test.dir/hwy/contrib/algo/minmax_value_test.cc.o
+[309/344] Linking CXX executable _deps/hwy-build/tests/minmax_value_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[309/344] Building CXX object _deps/hwy-build/CMakeFiles/transform_test.dir/hwy/contrib/algo/transform_test.cc.o
-[310/344] Linking CXX executable _deps/hwy-build/tests/transform_test
+[310/344] Building CXX object _deps/hwy-build/CMakeFiles/transform_test.dir/hwy/contrib/algo/transform_test.cc.o
+[311/344] Linking CXX executable _deps/hwy-build/tests/transform_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[311/344] Building CXX object _deps/hwy-build/CMakeFiles/bit_pack_test.dir/hwy/contrib/bit_pack/bit_pack_test.cc.o
-[312/344] Linking CXX executable _deps/hwy-build/tests/bit_pack_test
+[312/344] Building CXX object _deps/hwy-build/CMakeFiles/bit_pack_test.dir/hwy/contrib/bit_pack/bit_pack_test.cc.o
+[313/344] Linking CXX executable _deps/hwy-build/tests/bit_pack_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[313/344] Building CXX object _deps/hwy-build/CMakeFiles/dot_test.dir/hwy/contrib/dot/dot_test.cc.o
-[314/344] Linking CXX executable _deps/hwy-build/tests/dot_test
+[314/344] Building CXX object _deps/hwy-build/CMakeFiles/dot_test.dir/hwy/contrib/dot/dot_test.cc.o
+[315/344] Linking CXX executable _deps/hwy-build/tests/dot_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[315/344] Building CXX object _deps/hwy-build/CMakeFiles/matvec_test.dir/hwy/contrib/matvec/matvec_test.cc.o
-[316/344] Linking CXX executable _deps/hwy-build/tests/matvec_test
+[316/344] Building CXX object _deps/hwy-build/CMakeFiles/matvec_test.dir/hwy/contrib/matvec/matvec_test.cc.o
+[317/344] Linking CXX executable _deps/hwy-build/tests/matvec_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[317/344] Building CXX object _deps/hwy-build/CMakeFiles/image_test.dir/hwy/contrib/image/image_test.cc.o
-[318/344] Linking CXX executable _deps/hwy-build/tests/image_test
+[318/344] Building CXX object _deps/hwy-build/CMakeFiles/image_test.dir/hwy/contrib/image/image_test.cc.o
+[319/344] Linking CXX executable _deps/hwy-build/tests/image_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[319/344] Building CXX object _deps/hwy-build/CMakeFiles/math_test.dir/hwy/contrib/math/math_test.cc.o
-[320/344] Linking CXX executable _deps/hwy-build/tests/math_test
+[320/344] Building CXX object _deps/hwy-build/CMakeFiles/math_test.dir/hwy/contrib/math/math_test.cc.o
+[321/344] Linking CXX executable _deps/hwy-build/tests/math_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[321/344] Building CXX object _deps/hwy-build/CMakeFiles/math_hyper_test.dir/hwy/contrib/math/math_hyper_test.cc.o
-[322/344] Linking CXX executable _deps/hwy-build/tests/math_hyper_test
+[322/344] Building CXX object _deps/hwy-build/CMakeFiles/math_hyper_test.dir/hwy/contrib/math/math_hyper_test.cc.o
+[323/344] Linking CXX executable _deps/hwy-build/tests/math_hyper_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[323/344] Building CXX object _deps/hwy-build/CMakeFiles/math_tan_test.dir/hwy/contrib/math/math_tan_test.cc.o
-[324/344] Linking CXX executable _deps/hwy-build/tests/math_tan_test
+[324/344] Building CXX object _deps/hwy-build/CMakeFiles/math_tan_test.dir/hwy/contrib/math/math_tan_test.cc.o
+[325/344] Linking CXX executable _deps/hwy-build/tests/math_tan_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[325/344] Building CXX object _deps/hwy-build/CMakeFiles/math_trig_test.dir/hwy/contrib/math/math_trig_test.cc.o
-[326/344] Linking CXX executable _deps/hwy-build/tests/math_trig_test
+[326/344] Building CXX object _deps/hwy-build/CMakeFiles/math_trig_test.dir/hwy/contrib/math/math_trig_test.cc.o
+[327/344] Linking CXX executable _deps/hwy-build/tests/math_trig_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[327/344] Building CXX object _deps/hwy-build/CMakeFiles/random_test.dir/hwy/contrib/random/random_test.cc.o
-[328/344] Linking CXX executable _deps/hwy-build/tests/random_test
+[328/344] Building CXX object _deps/hwy-build/CMakeFiles/random_test.dir/hwy/contrib/random/random_test.cc.o
+[329/344] Linking CXX executable _deps/hwy-build/tests/random_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[329/344] Building CXX object _deps/hwy-build/CMakeFiles/bench_sort.dir/hwy/contrib/sort/bench_sort.cc.o
-[330/344] Linking CXX executable _deps/hwy-build/tests/bench_sort
+[330/344] Building CXX object _deps/hwy-build/CMakeFiles/bench_sort.dir/hwy/contrib/sort/bench_sort.cc.o
+[331/344] Linking CXX executable _deps/hwy-build/tests/bench_sort
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[331/344] Building CXX object _deps/hwy-build/CMakeFiles/sort_test.dir/hwy/contrib/sort/sort_test.cc.o
-[332/344] Linking CXX executable _deps/hwy-build/tests/sort_test
+[332/344] Building CXX object _deps/hwy-build/CMakeFiles/sort_test.dir/hwy/contrib/sort/sort_test.cc.o
+[333/344] Linking CXX executable _deps/hwy-build/tests/sort_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[333/344] Building CXX object _deps/hwy-build/CMakeFiles/sort_unit_test.dir/hwy/contrib/sort/sort_unit_test.cc.o
-[334/344] Linking CXX executable _deps/hwy-build/tests/sort_unit_test
+[334/344] Building CXX object _deps/hwy-build/CMakeFiles/sort_unit_test.dir/hwy/contrib/sort/sort_unit_test.cc.o
+[335/344] Linking CXX executable _deps/hwy-build/tests/sort_unit_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[335/344] Building CXX object _deps/hwy-build/CMakeFiles/spin_test.dir/hwy/contrib/thread_pool/spin_test.cc.o
-[336/344] Linking CXX executable _deps/hwy-build/tests/spin_test
+[336/344] Building CXX object _deps/hwy-build/CMakeFiles/spin_test.dir/hwy/contrib/thread_pool/spin_test.cc.o
+[337/344] Linking CXX executable _deps/hwy-build/tests/spin_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[337/344] Building CXX object _deps/hwy-build/CMakeFiles/thread_pool_test.dir/hwy/contrib/thread_pool/thread_pool_test.cc.o
-[338/344] Linking CXX executable _deps/hwy-build/tests/thread_pool_test
+[338/344] Building CXX object _deps/hwy-build/CMakeFiles/thread_pool_test.dir/hwy/contrib/thread_pool/thread_pool_test.cc.o
+[339/344] Linking CXX executable _deps/hwy-build/tests/thread_pool_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[339/344] Building CXX object _deps/hwy-build/CMakeFiles/topology_test.dir/hwy/contrib/thread_pool/topology_test.cc.o
-[340/344] Linking CXX executable _deps/hwy-build/tests/topology_test
+[340/344] Building CXX object _deps/hwy-build/CMakeFiles/topology_test.dir/hwy/contrib/thread_pool/topology_test.cc.o
+[341/344] Linking CXX executable _deps/hwy-build/tests/topology_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
-[341/344] Building CXX object _deps/hwy-build/CMakeFiles/unroller_test.dir/hwy/contrib/unroller/unroller_test.cc.o
-[342/344] Linking CXX executable _deps/hwy-build/tests/unroller_test
+[342/344] Building CXX object _deps/hwy-build/CMakeFiles/unroller_test.dir/hwy/contrib/unroller/unroller_test.cc.o
+[343/344] Linking CXX executable _deps/hwy-build/tests/unroller_test
 ld: warning: ignoring duplicate libraries: '_deps/hwy-build/libhwy.a', 'lib/libgtest.a'
 ninja: build stopped: cannot make progress due to previous errors.
 ```
