@@ -1,5 +1,6 @@
 #include "SequenceFuncs.h"
 #include <array>
+#include <thread>
 #include <vector>
 
 NoteSequence SequenceFuncs::FlattenSequence(

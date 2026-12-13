@@ -16,6 +16,9 @@ project(Comet LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
+    # Native File Dialog's cocoa backend is a plain C file with Objective-C in it. Without OBJC
+    # CMake compiles the .m as Objective-C++, where C's implicit void* conversions are errors.
+    enable_language(OBJC)
 endif()
 
 # Match the default vcpkg x64-windows triplet: /MD in Release, /MDd in Debug.

@@ -7,6 +7,14 @@
 #include <deque>
 #include <exception>
 #include <execution>
+
+// Apple's libc++ ships <execution> without a parallel backend, so only seq exists there. The
+// sorts below run in order on macOS and in parallel everywhere else.
+#if defined(__APPLE__)
+#define COMET_PAR_POLICY std::execution::seq
+#else
+#define COMET_PAR_POLICY std::execution::par
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -632,8 +640,8 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 	SetName("Starting event preprocessing");
 	auto& tempos = seq->tempos;
 	auto& timeSignatures = seq->timeSignatures;
-	std::sort(std::execution::par_unseq, tempos.begin(), tempos.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
-	std::sort(std::execution::par_unseq, timeSignatures.begin(), timeSignatures.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+	std::sort(COMET_PAR_POLICY, tempos.begin(), tempos.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+	std::sort(COMET_PAR_POLICY, timeSignatures.begin(), timeSignatures.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
 
 	// handle edge cases for tempos
 	if (tempos.empty())

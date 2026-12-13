@@ -63,6 +63,17 @@ namespace CrashReporter
 		constexpr int CURL_TIMEOUT_SECONDS = 15;
 		constexpr int CURL_CONNECT_TIMEOUT_SECONDS = 8;
 
+		// The id a fault report names for the thread that died. Windows has a cheap native id;
+		// elsewhere the standard thread id is hashed into the same kind of number.
+		std::string CurrentThreadIdText()
+		{
+#if defined(_WIN32)
+			return std::to_string(GetCurrentThreadId());
+#else
+			return std::to_string(static_cast<unsigned long long>(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+#endif
+		}
+
 		// ---------------------------------------------------------------------------------------
 		// App-supplied context. Guarded by a mutex, but the crash handler uses try_lock: if another
 		// thread died holding it, the report simply goes out with fewer fields.
@@ -1822,7 +1833,7 @@ namespace CrashReporter
 			Fault fault{};
 			fault.hasFault = true;
 			fault.type = "seh";
-			fault.threadId = std::to_string(GetCurrentThreadId());
+			fault.threadId = CurrentThreadIdText();
 
 			const DWORD code = info->ExceptionRecord->ExceptionCode;
 			fault.code = Hex(code, 8);
@@ -1896,7 +1907,7 @@ namespace CrashReporter
 			Fault fault{};
 			fault.hasFault = true;
 			fault.type = "terminate";
-			fault.threadId = std::to_string(GetCurrentThreadId());
+			fault.threadId = CurrentThreadIdText();
 			fault.name = "ABNORMAL_TERMINATION";
 			fault.description = "std::terminate was called, which means an exception escaped to the top "
 				"of the stack (or a noexcept guarantee was broken).";
@@ -1936,7 +1947,7 @@ namespace CrashReporter
 			Fault fault{};
 			fault.hasFault = true;
 			fault.type = "signal";
-			fault.threadId = std::to_string(GetCurrentThreadId());
+			fault.threadId = CurrentThreadIdText();
 			fault.code = std::to_string(signalNumber);
 
 			switch (signalNumber)
@@ -2029,7 +2040,7 @@ namespace CrashReporter
 			fault.name = "PURE_VIRTUAL_CALL";
 			fault.description = "A pure virtual function was called, which usually means a base-class "
 				"constructor or destructor reached an override that does not exist yet.";
-			fault.threadId = std::to_string(GetCurrentThreadId());
+			fault.threadId = CurrentThreadIdText();
 			ReportAndTerminate(KIND_CRASH, fault, CaptureStackTrace(MAX_STACK_FRAMES), {});
 		});
 
@@ -2041,7 +2052,7 @@ namespace CrashReporter
 			fault.type = "invalid-parameter";
 			fault.name = "INVALID_PARAMETER";
 			fault.description = "The C runtime was handed an invalid argument.";
-			fault.threadId = std::to_string(GetCurrentThreadId());
+			fault.threadId = CurrentThreadIdText();
 
 			if (function)
 				fault.detail = "Function: " + Utf8FromWide(function);

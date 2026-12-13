@@ -157,10 +157,19 @@ namespace Utils
             std::string part = timeString.substr(start, end - start);
 
             double value{};
+#if defined(__APPLE__)
+            // libc++ has no floating point from_chars yet. A time field is plain digits and
+            // colons, so the C library parses the same text.
+            char* parseEnd = nullptr;
+            value = std::strtod(part.c_str(), &parseEnd);
+            if (part.empty() || parseEnd != part.c_str() + part.size())
+                return std::nullopt;
+#else
             auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
 
             if (ec != std::errc{} || ptr != part.data() + part.size())
                 return std::nullopt;
+#endif
 
             values[count++] = value;
 

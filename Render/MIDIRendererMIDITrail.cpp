@@ -368,14 +368,14 @@ void MIDIRendererMIDITrail::Initialize()
 			0, 1, blackKeyEnd,
 			// notch
 			0, 1, whitekeylen,
-			0.03f, 0.95f, whitekeylen + 0.1,
-			0.97f, 0.95f, whitekeylen + 0.1,
+			0.03f, 0.95f, whitekeylen + 0.1f,
+			0.97f, 0.95f, whitekeylen + 0.1f,
 			1, 1, whitekeylen,
 
-			0, 0.90, whitekeylen - 0.07,
-			0.03, 0.95, whitekeylen - 0.1,
-			0.97, 0.95, whitekeylen - 0.1,
-			1, 0.90, whitekeylen - 0.07,
+			0, 0.90, whitekeylen - 0.07f,
+			0.03, 0.95, whitekeylen - 0.1f,
+			0.97, 0.95, whitekeylen - 0.1f,
+			1, 0.90, whitekeylen - 0.07f,
 			// left
 			0, 1, blackKeyEnd,//60
 			0, 1, whitekeylen,
@@ -566,23 +566,23 @@ void MIDIRendererMIDITrail::Initialize()
 		std::array<float, 96> verts = {
 			// front
 			0, 0, blackKeyEnd,
-			0, 1, blackKeyEnd - 0.4,
-			1, 1, blackKeyEnd - 0.4,
+			0, 1, blackKeyEnd - 0.4f,
+			1, 1, blackKeyEnd - 0.4f,
 			1, 0, blackKeyEnd,
 			// top
-			0, 1, blackKeyEnd - 0.4,
+			0, 1, blackKeyEnd - 0.4f,
 			0, 1, 0,
 			1, 1, 0,
-			1, 1, blackKeyEnd - 0.4,
+			1, 1, blackKeyEnd - 0.4f,
 			// left
 			0, 0, 0,
 			0, 0, blackKeyEnd,
-			0, 1, blackKeyEnd - 0.4,
+			0, 1, blackKeyEnd - 0.4f,
 			0, 1, 0,
 			// right
 			1, 0, 0,
 			1, 0, blackKeyEnd,
-			1, 1, blackKeyEnd - 0.4,
+			1, 1, blackKeyEnd - 0.4f,
 			1, 1, 0,
 			// back
 			0, -1, 0,

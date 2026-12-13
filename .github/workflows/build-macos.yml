@@ -105,10 +105,16 @@ jobs:
             echo '```'
             tail -3000 build.log || true
             echo '```'
-          } > macos-build.log
+          } > "$RUNNER_TEMP/macos-build.log"
 
           git config user.name "Comet macOS build"
           git config user.email "actions@users.noreply.github.com"
+
+          # Publish on top of the current branch head. A push may have landed while this run was
+          # building, and a plain push from this detached checkout would be rejected.
+          git fetch origin macos-port
+          git checkout -B ci-publish FETCH_HEAD
+          cp "$RUNNER_TEMP/macos-build.log" macos-build.log
           git add -f macos-build.log
           git commit -m "macOS build log from run ${{ github.run_id }} [skip ci]" || exit 0
-          git push
+          git push origin ci-publish:macos-port
