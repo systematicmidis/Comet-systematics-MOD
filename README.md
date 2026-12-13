@@ -61,8 +61,29 @@ counts, not by the renderer.
 
 ## Building
 
-Comet is a CMake project (C++20, MSVC, vcpkg for dependencies). Configure with a preset from
-`CMakePresets.json` (`x64-release`); this working copy is built in `out/build/opt-release`.
+Comet is a CMake project (C++20, vcpkg for dependencies).
+
+### Windows
+
+Use MSVC. Configure with a preset from `CMakePresets.json` (`x64-release`); this working copy is
+built in `out/build/opt-release`.
+
+### macOS
+
+The macOS build makes a `Comet.app` bundle. It needs macOS 14 or newer on Apple silicon.
+
+```sh
+brew install cmake ninja pkg-config autoconf automake libtool tbb
+git clone --recurse-submodules -b macos-port https://github.com/systematicmidis/Comet-systematics-MOD.git
+cd Comet-systematics-MOD
+cmake -G Ninja -B build -S . -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+open build/Comet.app
+```
+
+vcpkg builds the libraries on the first run and caches them after that. Video rendering also needs
+`ffmpeg` (`brew install ffmpeg`). The app is not signed, so read [MACOS.md](MACOS.md) before you
+move it to another Mac.
 
 ## Licence
 
