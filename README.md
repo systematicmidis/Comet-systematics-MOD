@@ -82,8 +82,9 @@ open build/Comet.app
 ```
 
 vcpkg builds the libraries on the first run and caches them after that. Video rendering also needs
-`ffmpeg` (`brew install ffmpeg`). The app is not signed, so read [MACOS.md](MACOS.md) before you
-move it to another Mac.
+`ffmpeg` (`brew install ffmpeg`). The app is not signed, so macOS blocks the first start. Double-click `Comet.app` once, click
+**Done**, then open System Settings > Privacy & Security and click **Open Anyway**. Control-click
+and **Open** no longer works on macOS 15 and later. [MACOS.md](MACOS.md) has the full steps.
 
 ## Licence
 

@@ -25,13 +25,13 @@ This branch is the macOS port of the Systematics MOD build. It builds a `Comet.a
 
 ## Download a ready build
 
-Every push to this branch builds the app on GitHub's arm64 macOS runner. The newest
-successful run has `Comet-macOS-ARM64.zip` under **Artifacts**:
+The newest build is a pre-release on GitHub. The download needs no sign-in:
 
-https://github.com/systematicmidis/Comet-systematics-MOD/actions/workflows/build-macos.yml
+https://github.com/systematicmidis/Comet-systematics-MOD/releases/tag/macos-port-preview-1
 
-Unzip it and move `Comet.app` to Applications. The artifact needs a GitHub sign-in to
-download; nothing else on this page does.
+Pick `Comet-macOS-ARM64.zip` under **Assets**. It runs on Apple silicon (M1 or later) and
+needs macOS 14 or newer. Every push to this branch also builds the app on GitHub's arm64
+runner; that copy sits under **Artifacts**, which needs a sign-in.
 
 ## Build it yourself
 
@@ -48,8 +48,21 @@ vcpkg builds the libraries on the first run and caches them after that.
 
 ## Run a downloaded build
 
-The zip from GitHub Actions is not signed. macOS puts it in quarantine and refuses the first
-start. Either right-click the app and choose **Open**, or remove the flag once:
+The zip is not signed, so macOS blocks the first start. Control-click and **Open** does not
+work: Apple removed that shortcut in macOS 15. Use the Settings route once:
+
+1. Unzip the download with Finder, then move `Comet.app` to Applications.
+2. Double-click `Comet.app`. Click **Done** on the warning, not **Move to Trash**.
+3. Open the Apple menu, then **System Settings**, then **Privacy & Security**.
+4. Scroll to **Security**, click **Open Anyway** next to the Comet message.
+5. Enter your Mac password, then click **Open**.
+
+The button appears only after a blocked start, and it stays for about one hour. If it is
+missing, start the app again and return to that pane. After this, a normal double-click
+opens Comet.
+
+If macOS says the app **is damaged**, the unzip lost its signature. Run this once, then
+start the app again:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Comet.app
