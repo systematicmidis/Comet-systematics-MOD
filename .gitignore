@@ -13,7 +13,7 @@ CMakeUserPresets.json
 .vs
 out
 build
-installer
+installer/stage
 *.diagsession
 .vscode
 

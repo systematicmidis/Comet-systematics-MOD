@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <algorithm>
+#include <format>
 #include "../MIDI/AbstractMIDILoader.h"
 #include "Render/NoteCounter/AbstractOverlayRenderer.h"
 #include <thread>
@@ -411,11 +412,15 @@ void MIDIApp::DrawIntroWatermark()
 	const int w = (int)io.DisplaySize.x;
 	const int h = (int)io.DisplaySize.y;
 
+	std::string watermarkLabel = std::vformat(
+		TRANSLATE(rendering ? "watermark.rendered" : "watermark.playing"),
+		std::make_format_args(COMET_VERSION));
+
 	IntroWatermark::Band band;
 	if (rendering)
 	{
 		float t = (float)std::max(currentFrame, 0) / (float)currentRenderSettings.fps;
-		band = IntroWatermark::Draw(pendingTitle, t, TRANSLATE("watermark.rendered"), w, h,
+		band = IntroWatermark::Draw(pendingTitle, t, watermarkLabel, w, h,
 			(ImTextureID)(uintptr_t)introLogoTex);
 	}
 	else if (previewIntroStart >= 0.0)
@@ -427,7 +432,7 @@ void MIDIApp::DrawIntroWatermark()
 			previewIntroStart = -1.0;
 			return;
 		}
-		band = IntroWatermark::Draw(pendingTitle, t, TRANSLATE("watermark.playing"), w, h,
+		band = IntroWatermark::Draw(pendingTitle, t, watermarkLabel, w, h,
 			(ImTextureID)(uintptr_t)introLogoTex);
 	}
 

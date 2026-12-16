@@ -432,8 +432,11 @@ void PrerenderedEngine::RenderLoop(double initialStartTime)
             BYTE data1 = (e.message >> 8) & 0xFF;
             BYTE data2 = (e.message >> 16) & 0xFF;
 
+            // Program change and channel pressure have one data byte, not two.
+            const BYTE type = status & 0xF0;
+            const DWORD count = (type == 0xC0 || type == 0xD0) ? 2 : 3;
             BYTE ev[3] = { status, data1, data2 };
-            bassMidi->SendEventRaw(ev, 3);
+            bassMidi->SendEventRaw(ev, count);
             eventCursor++;
         }
 

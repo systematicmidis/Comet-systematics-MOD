@@ -20,7 +20,6 @@ class LoadingDialog;
 class RenderVideoDialog;
 class SettingsDialog;
 class MessageDialog;
-class UpdateDialog;
 class ArchiveEntryDialog;
 class LoadReportDialog;
 class WhatsNewDialog;
@@ -158,7 +157,6 @@ private:
 	std::unique_ptr<RenderVideoDialog> renderVideoDialog;
 	std::unique_ptr<SettingsDialog> settingsDialog;
 	std::unique_ptr<MessageDialog> messageDialog;
-	std::unique_ptr<UpdateDialog> updateDialog;
 	std::unique_ptr<ArchiveEntryDialog> archiveEntryDialog;
 	std::unique_ptr<LoadReportDialog> loadReportDialog;
 	std::unique_ptr<WhatsNewDialog> whatsNewDialog;

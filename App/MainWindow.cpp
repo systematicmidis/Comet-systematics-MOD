@@ -5,7 +5,6 @@
 #include "Dialog/RenderVideoDialog.h"
 #include "Dialog/SettingsDialog.h"
 #include "Dialog/MessageDialog.h"
-#include "Dialog/UpdateDialog.h"
 #include "Dialog/ArchiveEntryDialog.h"
 #include "Dialog/LoadReportDialog.h"
 #include "Dialog/WhatsNewDialog.h"
@@ -113,14 +112,13 @@ void MainWindow::InitializeDialogs()
 	renderVideoDialog = std::make_unique<RenderVideoDialog>(midiApp.get());
 	settingsDialog = std::make_unique<SettingsDialog>(midiApp.get());
 	messageDialog = std::make_unique<MessageDialog>(midiApp->GetLocalization());
-	updateDialog = std::make_unique<UpdateDialog>(updateChecker.get(), midiApp->GetLocalization());
 	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this, midiApp->GetLocalization());
 	loadReportDialog = std::make_unique<LoadReportDialog>(midiApp.get());
 	whatsNewDialog = std::make_unique<WhatsNewDialog>(midiApp->GetLocalization());
 
 	for (Dialog* d : std::initializer_list<Dialog*>{
 		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
-		settingsDialog.get(), messageDialog.get(), updateDialog.get(), archiveEntryDialog.get(),
+		settingsDialog.get(), messageDialog.get(), archiveEntryDialog.get(),
 		loadReportDialog.get(), whatsNewDialog.get() })
 	{
 		d->Attach(&windowSystem, mainWindow);
@@ -461,8 +459,44 @@ void MainWindow::BuildMenuBar()
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.discord"), []() {
 		Utils::OpenURL("https://discord.gg/3QGMZuNpTf");
 		}));
-			helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this]() {
-		if (this->updateDialog) this->updateDialog->Open();
+	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.update"), [this, localization]() {
+		if (!this->updateChecker || !this->messageDialog) return;
+
+		auto result = this->updateChecker->CheckForUpdate();
+
+		switch (result.status)
+		{
+			case UpdateChecker::UPDATE_AVAILABLE:
+			{
+				std::string msg = TRANSLATE("dialog.update.available.content");
+				const std::string version = result.retrievedVersion.ToString();
+				const std::size_t placeholder = msg.find("{}");
+				if (placeholder != std::string::npos)
+					msg.replace(placeholder, 2, version);
+				else
+					msg += " (" + version + ")";
+
+				this->messageDialog->Open("dialog.update.available.title", msg,
+					MessageDialog::ButtonType::YesNo, [result](MessageDialog::Result res)
+					{
+						if (res == MessageDialog::Result::Yes)
+							Utils::OpenURL(result.githubUrl);
+					});
+				break;
+			}
+			case UpdateChecker::UP_TO_DATE:
+			{
+				this->messageDialog->Open("dialog.update.synced.title",
+					TRANSLATE("dialog.update.synced.content"), MessageDialog::ButtonType::OK);
+				break;
+			}
+			case UpdateChecker::CHECK_ERROR:
+			{
+				this->messageDialog->Open("dialog.update.error.title",
+					TRANSLATE("dialog.update.error.content"), MessageDialog::ButtonType::OK);
+				break;
+			}
+		}
 		}));
 }
 

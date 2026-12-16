@@ -358,8 +358,8 @@ void MaestroEngine::GeneratorLoop(MIDISequence* seq)
         return true;
     };
 
-    // Positions every cursor at the start time the player published and emits the
-    // controller / program / pitch bend state needed to play from there.
+    // Positions every cursor at the start time the player published and replays the
+    // track events before it so controllers, programs and bend are set for playback.
     auto reposition = [&]() -> bool
     {
         int64_t startNs;
@@ -401,30 +401,15 @@ void MaestroEngine::GeneratorLoop(MIDISequence* seq)
                 noteHeads.push({ tickNs(notes.tick[lo]), static_cast<uint32_t>(i) });
         }
 
-        // state restore: latest CC / program / pressure / bend before startNs, 1 us apart
-        // so their order survives however Maestro breaks ties
-        std::map<uint32_t, uint32_t> latest;
+        // Replay every channel event from all tracks before startNs, in order, like the
+        // realtime engine. This keeps pitch bend, program changes, bank selects,
+        // controllers, aftertouch and RPN/NRPN state exactly as they were at this point.
+        // Events sit 1 us apart so their order survives however Maestro breaks ties.
+        int64_t n = 0;
         for (size_t i = 0; i < chCursor; ++i)
         {
-            const uint32_t msg = chEvs[i].message;
-            const uint32_t status = msg & 0xFF;
-            const uint32_t type = status & 0xF0;
-
-            if (type == 0xB0)
-                latest[status | (((msg >> 8) & 0xFF) << 8)] = msg;
-            else if (type == 0xC0 || type == 0xD0 || type == 0xE0)
-                latest[status] = msg;
-        }
-
-        int64_t n = 0;
-        for (int pass = 0; pass < 2; ++pass)   // CCs first (bank select), then program changes
-        {
-            for (const auto& [key, msg] : latest)
-            {
-                const bool isProgram = (msg & 0xF0) == 0xC0;
-                if (isProgram != (pass == 1)) continue;
-                if (!push(startNs + (n++) * GAP_NS, msg)) return false;
-            }
+            if (!push(startNs + (n++) * GAP_NS, chEvs[i].message))
+                return false;
         }
 
         return true;

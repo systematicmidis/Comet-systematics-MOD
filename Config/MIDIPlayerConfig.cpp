@@ -7,13 +7,120 @@
 #include "Utils.h"
 #include <filesystem>
 #include "ConfigUtils.h"
+#include <cstdlib>
+
+namespace
+{
+	// Settings must save without administrator rights when Comet is installed under Program Files.
+	// A writable config.yml beside the exe still wins, so the zip build keeps its settings in its
+	// own folder; otherwise the user profile is used.
+	std::filesystem::path UserConfigPath()
+	{
+#if defined(_WIN32)
+		const wchar_t* appData = _wgetenv(L"APPDATA");
+		if (appData != nullptr && appData[0] != L'\0')
+			return std::filesystem::path(appData) / L"Comet Systematics MOD" / L"config.yml";
+#elif defined(__APPLE__)
+		const char* home = std::getenv("HOME");
+		if (home != nullptr && home[0] != '\0')
+			return std::filesystem::path(home) / "Library" / "Application Support" /
+				"Comet Systematics MOD" / "config.yml";
+#else
+		const char* xdgConfig = std::getenv("XDG_CONFIG_HOME");
+		if (xdgConfig != nullptr && xdgConfig[0] != '\0')
+			return std::filesystem::path(xdgConfig) / "Comet Systematics MOD" / "config.yml";
+
+		const char* home = std::getenv("HOME");
+		if (home != nullptr && home[0] != '\0')
+			return std::filesystem::path(home) / ".config" / "Comet Systematics MOD" / "config.yml";
+#endif
+		return {};
+	}
+
+	std::filesystem::path LocalConfigPath()
+	{
+		return std::filesystem::path(".") / "config.yml";
+	}
+
+	bool IsFileWritable(const std::filesystem::path& path)
+	{
+		std::error_code ec;
+		if (!std::filesystem::is_regular_file(path, ec))
+			return false;
+
+		std::ofstream probe(path, std::ios::app);
+		return probe.is_open();
+	}
+
+	bool IsFolderWritable(const std::filesystem::path& folder)
+	{
+		std::error_code ec;
+		const std::filesystem::path probePath = folder / ".comet-write-test";
+		std::ofstream probe(probePath, std::ios::out | std::ios::trunc);
+		if (!probe.is_open())
+			return false;
+
+		probe.close();
+		std::filesystem::remove(probePath, ec);
+		return true;
+	}
+
+	std::filesystem::path ResolveConfigLoadPath()
+	{
+		const std::filesystem::path local = LocalConfigPath();
+		const std::filesystem::path user = UserConfigPath();
+
+		// Portable copy: an existing config file beside the exe that can still be written.
+		if (IsFileWritable(local))
+			return local;
+
+		std::error_code ec;
+		if (!user.empty() && std::filesystem::is_regular_file(user, ec))
+			return user;
+
+		// Old install under Program Files: read its config once, then save to the profile.
+		if (std::filesystem::is_regular_file(local, ec))
+			return local;
+
+		return {};
+	}
+
+	std::filesystem::path ResolveConfigSavePath()
+	{
+		const std::filesystem::path local = LocalConfigPath();
+		const std::filesystem::path user = UserConfigPath();
+
+		if (IsFileWritable(local))
+			return local;
+
+		std::error_code ec;
+		if (!user.empty() && std::filesystem::is_regular_file(user, ec))
+			return user;
+
+		// First save in a writable folder (zip build): keep the config beside the exe.
+		if (!std::filesystem::exists(local, ec) && IsFolderWritable("."))
+			return local;
+
+		if (!user.empty())
+			return user;
+
+		return local;
+	}
+}
 
 void MIDIPlayerConfig::LoadConfigOrDefault()
 {
 	std::optional<ConfigSection> config;
 	try
 	{
-		std::ifstream stream("./config.yml", std::ios::in);
+		const std::filesystem::path path = ResolveConfigLoadPath();
+		if (path.empty())
+		{
+			std::cout << "Failed to load config.yml. Using default config" << std::endl;
+			return;
+		}
+
+		std::ifstream stream(path, std::ios::in);
 		if (!stream.is_open())
 		{
 			std::cout << "Failed to load config.yml. Using default config" << std::endl;
@@ -303,6 +410,14 @@ void MIDIPlayerConfig::SaveConfig()
 		config["renderers"] = renderersSettings;
 	}
 
-	std::ofstream file("./config.yml");
-	file << config;
+	const std::filesystem::path path = ResolveConfigSavePath();
+	std::error_code ec;
+	if (!path.parent_path().empty())
+		std::filesystem::create_directories(path.parent_path(), ec);
+
+	std::ofstream file(path);
+	if (file.is_open())
+		file << config;
+	else
+		std::cout << "Failed to write " << path.string() << std::endl;
 }

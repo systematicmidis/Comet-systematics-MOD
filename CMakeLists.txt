@@ -161,7 +161,6 @@ add_executable(Comet
     Utils.cpp
     IntervalThread.cpp
     UpdateChecker.cpp
-    UpdateBuilder.cpp
 
     # --- Vendored single-header libraries (repo root) ------------------------
     stb_image.cpp
@@ -187,7 +186,6 @@ add_executable(Comet
     App/Dialog/RenderVideoDialog.cpp
     App/Dialog/SettingsDialog.cpp
     App/Dialog/SettingsDialogModTab.cpp
-    App/Dialog/UpdateDialog.cpp
     App/Dialog/WhatsNewDialog.cpp
     App/UI/Dialog.h
     App/UI/NavigationBar.cpp
