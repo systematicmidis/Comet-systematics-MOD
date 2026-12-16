@@ -2017,4 +2017,6 @@ void MIDIRendererMIDITrail::LoadSettings(const YAML::Node& node)
 		LoadValue(aura, "texture", auraTexturePath);
 		settings.auraTexture = auraTexturePath;
 	}
+
+	LoadAuraTexture();
 }

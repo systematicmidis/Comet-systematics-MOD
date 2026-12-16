@@ -41,6 +41,12 @@ public:
 	// How many byte-identical copies of each note track the file held, indexed like the track
 	// index the note data carries. Empty when every track is unique.
 	std::vector<uint32_t> noteTrackMultiplicity{};
+	// Total notes the file holds for each note track, including repeated tracks and repeated
+	// note-ons collapsed while parsing. Indexed like noteTrackMultiplicity.
+	std::vector<uint64_t> noteTrackOriginalNotes{};
+	// Stored notes in mergedNotes for each note track. The counter weights each stored note by
+	// noteTrackOriginalNotes / noteTrackStoredNotes so it still reaches the file's total.
+	std::vector<uint64_t> noteTrackStoredNotes{};
 	long length = 0;
 	uint32_t longestNoteLength = 0;
 	bool timeBased = false;

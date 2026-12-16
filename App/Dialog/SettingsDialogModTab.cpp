@@ -96,6 +96,14 @@ const std::vector<uint64_t>& SettingsDialog::TrackNoteTotals(const MIDISequence*
 		return trackNoteTotals;
 
 	const std::size_t trackCount = std::max<std::size_t>(1, sequence->noteTrackCount);
+	if (sequence->noteTrackOriginalNotes.size() >= trackCount)
+	{
+		trackNoteTotals.assign(trackCount, 0);
+		for (std::size_t track = 0; track < trackCount; ++track)
+			trackNoteTotals[track] = sequence->noteTrackOriginalNotes[track];
+		return trackNoteTotals;
+	}
+
 	trackNoteTotals.assign(trackCount, 0);
 
 	// Every note carries its track index, so one pass over the per-key lists is enough.

@@ -147,6 +147,13 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			overlay.scale = overlaySec->GetFloat("scale", 1.0f);
 			overlay.blurBehind = overlaySec->GetBoolean("blurBehind", true);
 			overlay.selectedFontPath = overlaySec->GetString("fontPath", "");
+			overlay.showDuration = overlaySec->GetBoolean("showDuration", false);
+			overlay.showTick = overlaySec->GetBoolean("showTick", true);
+			overlay.showTime = overlaySec->GetBoolean("showTime", true);
+			overlay.showBpm = overlaySec->GetBoolean("showBpm", true);
+			overlay.showNotes = overlaySec->GetBoolean("showNotes", true);
+			overlay.showNps = overlaySec->GetBoolean("showNps", true);
+			overlay.showPolyphony = overlaySec->GetBoolean("showPolyphony", true);
 
 			{
 				std::array<float, 4> bgColRgba{};
@@ -202,6 +209,10 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			ConfigMIDI midi;
 			midi.multithreadedLoading = midiSec->GetBoolean("multithreaded", true);
 			midi.timeBasedLoading = midiSec->GetBoolean("timeBased", false);
+			midi.loadNotesOnly = midiSec->GetBoolean("loadNotesOnly", false);
+			midi.usePlayThread = midiSec->GetBoolean("usePlayThread", true);
+			midi.fastDedupe = midiSec->GetBoolean("fastDedupe", false);
+			midi.playSpeed = std::clamp(midiSec->GetFloat("playSpeed", 1.0f), 0.01f, 3.0f);
 			midi.cjcmcgPath = midiSec->GetString("cjcmcgPath", "");
 			midi.cjcmcgStretch = midiSec->GetBoolean("cjcmcgStretch", false);
 
@@ -293,6 +304,7 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			}
 
 			render.SetUseColorsFromImage(renderSec->GetBoolean("useImageColors", false));
+			render.SetResourcePack(renderSec->GetString("resourcePack", ""));
 			render.loopColors = renderSec->GetBoolean("loopColors", true);
 			render.shuffleColors = renderSec->GetBoolean("shuffleColors", false);
 			render.shuffleSeed = renderSec->GetInt("shuffleSeed", 0);
@@ -340,6 +352,13 @@ void MIDIPlayerConfig::SaveConfig()
 	config["overlay"]["scale"] = overlayInfo.scale;
 	config["overlay"]["blurBehind"] = overlayInfo.blurBehind;
 	config["overlay"]["fontPath"] = overlayInfo.selectedFontPath;
+	config["overlay"]["showDuration"] = overlayInfo.showDuration;
+	config["overlay"]["showTick"] = overlayInfo.showTick;
+	config["overlay"]["showTime"] = overlayInfo.showTime;
+	config["overlay"]["showBpm"] = overlayInfo.showBpm;
+	config["overlay"]["showNotes"] = overlayInfo.showNotes;
+	config["overlay"]["showNps"] = overlayInfo.showNps;
+	config["overlay"]["showPolyphony"] = overlayInfo.showPolyphony;
 	config["overlay"]["background"] = Utils::EncodeColor(overlayInfo.backgroundCol);
 	config["overlay"]["text"] = Utils::EncodeColor(overlayInfo.textCol);
 	config["overlay"]["style"] = static_cast<int>(overlayInfo.overlayStyle);
@@ -358,6 +377,10 @@ void MIDIPlayerConfig::SaveConfig()
 
 	config["midi"]["multithreaded"] = midi.multithreadedLoading;
 	config["midi"]["timeBased"] = midi.timeBasedLoading;
+	config["midi"]["loadNotesOnly"] = midi.loadNotesOnly;
+	config["midi"]["usePlayThread"] = midi.usePlayThread;
+	config["midi"]["fastDedupe"] = midi.fastDedupe;
+	config["midi"]["playSpeed"] = midi.playSpeed;
 	config["midi"]["cjcmcgPath"] = midi.cjcmcgPath;
 	config["midi"]["cjcmcgStretch"] = midi.cjcmcgStretch;
 
@@ -389,6 +412,7 @@ void MIDIPlayerConfig::SaveConfig()
 	config["render"]["background"] = Utils::EncodeColor(render.GetBackground());
 	config["render"]["bar"] = Utils::EncodeColor(render.GetBarColor());
 	config["render"]["useImageColors"] = render.GetUseColorsFromImage();
+	config["render"]["resourcePack"] = render.GetResourcePack();
 	config["render"]["loopColors"] = render.loopColors;
 	config["render"]["shuffleColors"] = render.shuffleColors;
 	config["render"]["shuffleSeed"] = render.shuffleSeed;

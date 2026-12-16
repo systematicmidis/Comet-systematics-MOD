@@ -79,6 +79,13 @@ MIDIApp::MIDIApp(MainWindow* mainWindow)
 	navigationBar = std::make_unique<NavigationBar>(this, renderView.get());
 
 	noteCounterInfo = std::make_shared<NoteCounterInfo>();
+	noteCounterInfo->tick.shown = config.overlayInfo.showTick;
+	noteCounterInfo->timeSeconds.shown = config.overlayInfo.showTime;
+	noteCounterInfo->bpm.shown = config.overlayInfo.showBpm;
+	noteCounterInfo->notesPassed.shown = config.overlayInfo.showNotes;
+	noteCounterInfo->notesPerSecond.shown = config.overlayInfo.showNps;
+	noteCounterInfo->polyphony.shown = config.overlayInfo.showPolyphony;
+	timer->ChangeSpeed(std::clamp((double)config.midi.playSpeed, 0.01, 3.0));
 	overlayTrackCounter = std::make_unique<TrackNoteCounter>();
 	counterScan = std::make_unique<CounterChartScan>();
 	// initialize overlays
@@ -110,16 +117,10 @@ MIDIApp::~MIDIApp()
 	}
 
 	if (midiAudio)
-	{
-		config.audioSettings = midiAudio->GetSettings();
 		timer->Pause();
+	SaveSettings();
+	if (midiAudio)
 		midiAudio->Reset();
-	}
-	if (renderer)
-	{
-		config.renderersSettings[renderer->GetSerializationKey()] = renderer->GetSettings();
-	}
-	config.SaveConfig();
 	Models::UnloadModels();
 }
 
@@ -158,7 +159,7 @@ std::unique_ptr<AbstractMIDILoader> MIDIApp::CreateLoader(const char* path, cons
 	// The archive reader is the only place the layers themselves can be skipped, and it is static
 	// because extraction happens before a loader exists. Fast DeDupe fills the layer to the size
 	// the archive declares, so the notes and the note-block index are the same as a full decode.
-	ArchiveLoader::SetRiskyFastDedupe(fastDedupe);
+	ArchiveLoader::SetRiskyFastDedupe(config.midi.fastDedupe);
 	return loader;
 }
 
@@ -486,6 +487,16 @@ void MIDIApp::ApplyRenderer()
 	this->renderer->SetNoteCounter(noteCounterInfo);
 	this->renderer->Initialize();
 
+	if (packList)
+	{
+		auto activePack = packList->GetActivePack();
+		if (activePack)
+		{
+			if (auto* textured = dynamic_cast<MIDIRenderer*>(this->renderer.get()))
+				textured->LoadResourcePack(activePack, !config.render.GetUseColorsFromImage());
+		}
+	}
+
 	// load new renderer settings IF they exist in config storage
 	std::string newKey = this->renderer->GetSerializationKey();
 	if (config.renderersSettings[newKey])
@@ -555,6 +566,18 @@ void MIDIApp::LoadResources()
 	// load resource packs
 	packList = std::make_unique<ResourcePackList>();
 	packList->RefreshList();
+	if (!config.render.GetResourcePack().empty())
+	{
+		const auto& packs = packList->GetPackList();
+		for (size_t i = 0; i < packs.size(); ++i)
+		{
+			if (packs[i] && config.render.GetResourcePack() == packs[i]->GetName())
+			{
+				packList->SwitchPack(i);
+				break;
+			}
+		}
+	}
 
 	int width = config.render.GetWidth();
 	int height = config.render.GetHeight();
@@ -792,6 +815,25 @@ void MIDIApp::Update()
 
 void MIDIApp::SaveSettings()
 {
+	if (midiAudio)
+		config.audioSettings = midiAudio->GetSettings();
+	if (renderer)
+		config.renderersSettings[renderer->GetSerializationKey()] = renderer->GetSettings();
+	if (noteCounterInfo)
+	{
+		config.overlayInfo.showTick = noteCounterInfo->tick.shown;
+		config.overlayInfo.showTime = noteCounterInfo->timeSeconds.shown;
+		config.overlayInfo.showBpm = noteCounterInfo->bpm.shown;
+		config.overlayInfo.showNotes = noteCounterInfo->notesPassed.shown;
+		config.overlayInfo.showNps = noteCounterInfo->notesPerSecond.shown;
+		config.overlayInfo.showPolyphony = noteCounterInfo->polyphony.shown;
+	}
+	if (packList)
+	{
+		auto activePack = packList->GetActivePack();
+		if (activePack)
+			config.render.SetResourcePack(activePack->GetName());
+	}
 	config.SaveConfig();
 }
 
@@ -843,7 +885,7 @@ void MIDIApp::UpdateOverlayRates()
 	if (TempoMap* map = seq->GetTempoMap())
 		threshold = map->SecsToTicksFromMap(seq->resolution, seconds);
 
-	overlayTrackCounter->Update(seq, seconds, threshold, overlayWeights,
+	overlayTrackCounter->Update(seq, seconds, threshold, overlayWeights, overlayPlainWeights,
 		noteCounterInfo->polyphony.shown);
 
 	const uint64_t plain = overlayTrackCounter->PlayedPlain();
@@ -871,15 +913,24 @@ void MIDIApp::RebuildOverlayWeights(MIDISequence* sequence)
 
 	const size_t trackCount = std::max<size_t>(1, sequence->noteTrackCount);
 	overlayWeights.assign(trackCount, 1);
+	overlayPlainWeights.assign(trackCount, 1);
 
-	// A track's resolved weight is how hard its own multiplier farms it times how many identical
-	// copies of it the file held, so a collapsed repeat still counts every note it stands for.
+	// A track's resolved weight is how hard its own multiplier farms it times how many original
+	// notes each stored note stands for (repeated tracks and collapsed repeated note-ons).
 	const std::vector<uint32_t>& multiplicity = sequence->noteTrackMultiplicity;
+	const std::vector<uint64_t>& original = sequence->noteTrackOriginalNotes;
+	const std::vector<uint64_t>& stored = sequence->noteTrackStoredNotes;
 	for (size_t track = 0; track < trackCount; ++track)
 	{
-		const uint32_t copies = track < multiplicity.size() && multiplicity[track] > 0
-			? multiplicity[track] : 1u;
-		overlayWeights[track] = copies * (uint32_t)config.multiplier.WeightFor((uint16_t)track);
+		uint64_t base = 1;
+		if (track < original.size() && track < stored.size() && stored[track] > 0)
+			base = std::max<uint64_t>(1, (original[track] + stored[track] / 2) / stored[track]);
+		else if (track < multiplicity.size() && multiplicity[track] > 0)
+			base = multiplicity[track];
+
+		const uint64_t weightForTrack = (uint64_t)config.multiplier.WeightFor((uint16_t)track);
+		overlayWeights[track] = base * weightForTrack;
+		overlayPlainWeights[track] = base;
 	}
 }
 

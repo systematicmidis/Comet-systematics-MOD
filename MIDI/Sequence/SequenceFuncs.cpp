@@ -127,8 +127,45 @@ std::array<NoteSequence, MIDI_KEYS> SequenceFuncs::DistributeNotes(NoteSequence&
     return result;
 }
 
+size_t SequenceFuncs::DeduplicateNotes(NoteSequence& notes)
+{
+    const size_t count = notes.Size();
+    if (count < 2) return 0;
+
+    size_t kept = 0;
+    size_t removed = 0;
+
+    for (size_t i = 0; i < count; i++)
+    {
+        // packed carries the key, velocity, channel and track, so only notes that are
+        // identical in every way are merged; a different instrument is left alone.
+        if (kept > 0
+            && notes.tick[kept - 1] == notes.tick[i]
+            && notes.gate[kept - 1] == notes.gate[i]
+            && notes.packed[kept - 1] == notes.packed[i])
+        {
+            removed++;
+            continue;
+        }
+
+        if (kept != i)
+        {
+            notes.tick[kept] = notes.tick[i];
+            notes.gate[kept] = notes.gate[i];
+            notes.packed[kept] = notes.packed[i];
+        }
+        kept++;
+    }
+
+    if (removed > 0)
+        notes.Resize(kept);
+
+    return removed;
+}
+
 std::array<NoteSequence, MIDI_KEYS> SequenceFuncs::WindowedMergeAndDistribute(
-    const std::vector<NoteSequence>& tracks, std::atomic<size_t>* outNotesProcessed)
+    const std::vector<NoteSequence>& tracks, std::atomic<size_t>* outNotesProcessed,
+    size_t* deduplicatedNotes)
 {
 	if (outNotesProcessed) (*outNotesProcessed) = 0;
     std::array<NoteSequence, MIDI_KEYS> result{};
@@ -169,6 +206,11 @@ std::array<NoteSequence, MIDI_KEYS> SequenceFuncs::WindowedMergeAndDistribute(
 
         // outside the hot loop lol, need max performance!!
 		if (outNotesProcessed) (*outNotesProcessed) = only.Size();
+
+        size_t removed = 0;
+        for (size_t key = 0; key < MIDI_KEYS; key++)
+            removed += DeduplicateNotes(result[key]);
+        if (deduplicatedNotes) *deduplicatedNotes = removed;
 
         return result;
     }
@@ -424,6 +466,36 @@ std::array<NoteSequence, MIDI_KEYS> SequenceFuncs::WindowedMergeAndDistribute(
             if (worker.joinable()) worker.join();
     }
 
+    // The windows are contiguous per key, so one final pass per key removes identical rectangles.
+    std::atomic<size_t> removed{ 0 };
+    auto dedupeKey = [&](size_t key)
+        {
+            removed.fetch_add(DeduplicateNotes(result[key]), std::memory_order_relaxed);
+        };
+
+    if (workerCount <= 1)
+    {
+        for (size_t key = 0; key < MIDI_KEYS; key++) dedupeKey(key);
+    }
+    else
+    {
+        std::atomic<size_t> nextKey{ 0 };
+        std::vector<std::thread> workers;
+        workers.reserve(workerCount);
+        for (size_t i = 0; i < workerCount; i++)
+        {
+            workers.emplace_back([&]()
+                {
+                    size_t key;
+                    while ((key = nextKey.fetch_add(1, std::memory_order_relaxed)) < MIDI_KEYS)
+                        dedupeKey(key);
+                });
+        }
+        for (auto& worker : workers)
+            if (worker.joinable()) worker.join();
+    }
+
+    if (deduplicatedNotes) *deduplicatedNotes = removed.load(std::memory_order_relaxed);
     return result;
 }
 

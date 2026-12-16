@@ -971,7 +971,7 @@ void SettingsDialog::DrawMIDITab()
 			"Fast DeDupe",
 			"Read the rest of a repeated archive layer and check every byte against the first tile "
 			"before it is filled in. A layer that is not a true repeat is read in full, so the notes "
-			"and the note-block index can never change. Off at every start.",
+			"and the note-block index can never change. Saved in config.yml.",
 			[&]()
 			{
 				bool fast = app->IsFastDedupeEnabled();

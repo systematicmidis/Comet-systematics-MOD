@@ -665,6 +665,7 @@ void MIDIRenderer::RenderSettings()
 						if (ImGui::Button("Use pack"))
 						{
 							packList->SwitchPack(packIdx);
+							config->render.SetResourcePack(pack->GetName());
 							LoadResourcePack(pack, !config->render.GetUseColorsFromImage());
 						}
 						ImGui::PopID();

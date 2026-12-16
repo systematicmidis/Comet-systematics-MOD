@@ -71,6 +71,12 @@ struct MIDIPlayerConfig
 		float scale = 1.0f;
 		std::string selectedFontPath = "";
 		bool showDuration = false;
+		bool showTick = true;
+		bool showTime = true;
+		bool showBpm = true;
+		bool showNotes = true;
+		bool showNps = true;
+		bool showPolyphony = true;
 		bool blurBehind = true;
 
 		ImVec4 backgroundCol = ImVec4(0.f, 0.f, 0.f, 0.6f);
@@ -121,6 +127,7 @@ struct MIDIPlayerConfig
 		bool timeBasedLoading = false;
 		bool loadNotesOnly = false;
 		bool usePlayThread = true;
+		bool fastDedupe = false;
 		float playSpeed = 1.0f;
 		// Path to an optional .CJCMCG chart used as the note counter/graph source. Empty means the
 		// counter simply counts the loaded MIDI.
@@ -356,6 +363,9 @@ struct MIDIPlayerConfig
 		bool shuffleColors = false;
 		int shuffleSeed = 0;
 		int paletteID = 0;
+
+		const std::string& GetResourcePack() const { return resourcePack; }
+		void SetResourcePack(const std::string& pack) { resourcePack = pack; }
 	private:
 		int width = 1280;
 		int height = 720;

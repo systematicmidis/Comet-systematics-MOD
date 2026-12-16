@@ -50,8 +50,15 @@ private:
 	};
 
 	// isolated worker task to optimize cache usage and eliminate synchronization locks
-	ParsedTrack ParseTrackData(RawTrackChunk& chunk);
+	ParsedTrack ParseTrackData(RawTrackChunk& chunk, bool collapseRepeats = false);
+	template <typename Cursor>
+	ParsedTrack ParseTrackDataImpl(Cursor& cursor, size_t chunkIndex, bool collapseRepeats, size_t reserveCount);
 	uint32_t ReadVLQ(const uint8_t*& bytesPtr);
+
+	// Parses the proven-repeat stream (preamble MIDI plus one cycle track) without buffering the
+	// whole decompressed cycle, then multiplies the cycle's notes by the proven repeat count.
+	std::unique_ptr<MIDISequence> LoadProvenRepeat(std::unique_ptr<ArchiveStream> stream,
+		const ArchiveLoader::RepeatedCycleInfo& repeat, bool timeBasedLoading);
 
 	// Parses an uncompressed MIDI held in memory and assembles it.
 	std::unique_ptr<MIDISequence> LoadFromBytes(const uint8_t* data, size_t dataSize, bool timeBasedLoading);

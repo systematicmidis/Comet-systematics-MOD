@@ -118,6 +118,9 @@ protected:
 		// How many byte-identical copies of this track the file holds. A repeat shares the parsed
 		// notes of its origin instead of being copied once per track.
 		uint32_t multiplicity = 1;
+		// Repeated note-ons for an already-open note at the same tick, key, channel and velocity
+		// were collapsed into one stored note. The count keeps the real note total.
+		uint64_t repeatedNotes = 0;
 	};
 
 	// Track name meta events are free-form bytes; keep them short and printable so they can be

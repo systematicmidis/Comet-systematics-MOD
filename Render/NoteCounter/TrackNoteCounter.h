@@ -28,11 +28,14 @@ public:
 	// is the clock the renderers use for their own NPS window. Set `wantPolyphony` while the
 	// polyphony row is on screen, since counting sounding notes costs more than the rest.
 	void Update(const MIDISequence* sequence, double playbackSeconds, double threshold,
-		const std::vector<uint32_t>& weights, bool wantPolyphony)
+		const std::vector<uint64_t>& weights, const std::vector<uint64_t>& plainWeights,
+		bool wantPolyphony)
 	{
-		const bool reselecting = sequence != cachedSequence || weights != cachedWeights;
+		const bool reselecting = sequence != cachedSequence || weights != cachedWeights
+			|| plainWeights != cachedPlainWeights;
 		cachedSequence = sequence;
 		cachedWeights = weights;
+		cachedPlainWeights = plainWeights;
 
 		if (reselecting || threshold < lastThreshold || cursors.size() != KeyCount(sequence))
 		{
@@ -71,8 +74,9 @@ public:
 			// Each key's notes are sorted by tick, so this stops as soon as it reaches the future.
 			while (cursor < count && (double)notes.tick[cursor] <= threshold)
 			{
-				const uint32_t weight = Weight(notes.GetTrack(cursor), weights);
-				if (weight == 0) ++playedPlain;
+				const uint16_t track = notes.GetTrack(cursor);
+				const uint64_t weight = Weight(track, weights);
+				if (weight == 0) playedPlain += PlainWeight(track, plainWeights);
 				else playedWeighted += weight;
 
 				++cursor;
@@ -82,7 +86,7 @@ public:
 		soundingWeighted = 0;
 		soundingPlain = 0;
 		if (wantPolyphony)
-			CountSounding(*sequence, threshold, weights);
+			CountSounding(*sequence, threshold, weights, plainWeights);
 
 		// The same one-second window the renderers use for NPS, kept for both parts.
 		if (!history.empty() && playbackSeconds < history.back().time)
@@ -144,9 +148,14 @@ private:
 	}
 
 	// A track the sequence didn't describe (or a weight list that is too short) is a normal track.
-	static uint32_t Weight(uint16_t track, const std::vector<uint32_t>& weights)
+	static uint64_t Weight(uint16_t track, const std::vector<uint64_t>& weights)
 	{
-		return track < weights.size() ? weights[track] : 1u;
+		return track < weights.size() ? weights[track] : 1ull;
+	}
+
+	static uint64_t PlainWeight(uint16_t track, const std::vector<uint64_t>& plainWeights)
+	{
+		return track < plainWeights.size() ? plainWeights[track] : 1ull;
 	}
 
 	void ResetRates()
@@ -166,7 +175,7 @@ private:
 	// already ended are skipped in bulk, exactly like the renderers' own polyphony pass, so the
 	// per-note work is limited to the blocks that are still open. Both totals come from one pass.
 	void CountSounding(const MIDISequence& sequence, double threshold,
-		const std::vector<uint32_t>& weights)
+		const std::vector<uint64_t>& weights, const std::vector<uint64_t>& plainWeights)
 	{
 		for (std::size_t key = 0; key < sequence.mergedNotes.size() && key < soundingBlocks.size(); ++key)
 		{
@@ -186,15 +195,17 @@ private:
 				if ((double)(notes.tick[i] + notes.gate[i]) <= threshold)
 					continue;
 
-				const uint32_t weight = Weight(notes.GetTrack(i), weights);
-				if (weight == 0) ++soundingPlain;
+				const uint16_t track = notes.GetTrack(i);
+				const uint64_t weight = Weight(track, weights);
+				if (weight == 0) soundingPlain += PlainWeight(track, plainWeights);
 				else soundingWeighted += weight;
 			}
 		}
 	}
 
 	const MIDISequence* cachedSequence = nullptr;
-	std::vector<uint32_t> cachedWeights{};
+	std::vector<uint64_t> cachedWeights{};
+	std::vector<uint64_t> cachedPlainWeights{};
 	std::vector<std::size_t> cursors{};
 	std::vector<std::size_t> soundingBlocks{};
 	uint64_t playedWeighted = 0;

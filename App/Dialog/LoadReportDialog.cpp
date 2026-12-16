@@ -57,7 +57,7 @@ void LoadReportDialog::DrawContent()
 		row("Repeats", std::to_string(report.repeatedTracks) + " repeated track(s) counted, not decoded again");
 		row("Notes stored", Utils::FormatWithCommas(report.storedNotes) + " of "
 			+ Utils::FormatWithCommas((unsigned long long)report.notes));
-		ImGui::TextDisabled("Each stored track is counted once per repeat, so the counter still reaches every note.");
+		ImGui::TextDisabled("Each stored note is weighted to the note total the file holds, so the counter still reaches every note.");
 	}
 
 	if (report.entryBytes > 0)

@@ -842,6 +842,7 @@ YAML::Node PrerenderedEngine::GetSettings()
     node["velocityThresh"] = velocityThresh;
     
     node["simulatedFps"] = fps;
+    node["volume"] = preVolume.load();
 
     return node;
 }
@@ -884,6 +885,7 @@ void PrerenderedEngine::LoadSettings(const YAML::Node& node)
     if (node["velocityThresh"]) velocityThresh = node["velocityThresh"].as<double>();
 
     if (node["simulatedFps"]) fps = node["simulatedFps"].as<double>();
+    if (node["volume"]) preVolume.store(std::clamp(node["volume"].as<double>(), 0.0, 1.0));
 
     ResizeBuffer(bufferSeconds);
 }

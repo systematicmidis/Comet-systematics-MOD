@@ -137,7 +137,12 @@ public:
     
     // static std::vector<NoteSequence> MergeAndDistribute(std::vector<NoteSequence>&& tracks);
     static std::array<NoteSequence, MIDI_KEYS> WindowedMergeAndDistribute(
-        const std::vector<NoteSequence>& tracks, std::atomic<size_t>* outNotesProcessed = nullptr);
+        const std::vector<NoteSequence>& tracks, std::atomic<size_t>* outNotesProcessed = nullptr,
+        size_t* deduplicatedNotes = nullptr);
+
+    // Notes with the same tick, gate and packed data are the same rectangle: layered black MIDIs
+    // repeat them by the million. Keeping one changes neither the sound nor the picture.
+    static size_t DeduplicateNotes(NoteSequence& notes);
 
     static void ApplyTempoEvents(uint16_t ppq, TempoMap* tempoMap, NoteSequence& notes);
 };

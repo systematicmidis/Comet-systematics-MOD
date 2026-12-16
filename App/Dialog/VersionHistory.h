@@ -15,6 +15,13 @@ struct CometVersionEntry
 inline const std::vector<CometVersionEntry>& GetCometVersionHistory()
 {
 	static const std::vector<CometVersionEntry> history = {
+		{ "2.0.4", "2026-12-16", {
+			"Collapse repeated note-ons while parsing huge tracks, so a proven repeat stores one small note set instead of billions of notes and no longer sends them to the synth.",
+			"Stream the proven repeat track instead of buffering the whole 4 GB cycle in memory.",
+			"Restore note dedupe after the merge, so identical notes are kept once.",
+			"Save Fast DeDupe, playback speed, counter field visibility, resource pack, prerendered volume and all renderer and audio settings in config.yml.",
+			"Apply saved playback speed, counter field visibility and resource pack at startup.",
+		} },
 		{ "2.0.2", "2026-12-12", {
 			"Check every byte of a repeated archive layer before Fast DeDupe fills it, so its notes and note-block index match a normal load.",
 			"Reach the real note total in the counter, the Mod tab and the load report when a proven repeat stores only one cycle.",
