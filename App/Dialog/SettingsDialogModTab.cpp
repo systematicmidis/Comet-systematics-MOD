@@ -86,10 +86,12 @@ std::string SettingsDialog::PrettyDigits(const std::string& digits)
 
 const std::vector<uint64_t>& SettingsDialog::TrackNoteTotals(const MIDISequence* sequence)
 {
-	if (sequence == trackTotalsSequence)
+	const uint64_t sequenceID = sequence != nullptr ? sequence->GetSequenceID() : 0;
+	if (sequence == trackTotalsSequence && sequenceID == trackTotalsSequenceID)
 		return trackNoteTotals;
 
 	trackTotalsSequence = sequence;
+	trackTotalsSequenceID = sequenceID;
 	trackNoteTotals.clear();
 
 	if (sequence == nullptr)

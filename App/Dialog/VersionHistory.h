@@ -15,6 +15,11 @@ struct CometVersionEntry
 inline const std::vector<CometVersionEntry>& GetCometVersionHistory()
 {
 	static const std::vector<CometVersionEntry> history = {
+		{ "2.0.5", "2026-12-17", {
+			"Keep the note counter on the original MIDI note count after dedupe, while playback and audio stay deduplicated.",
+			"Fix Synthesia dark notes disappearing when the app restarts.",
+			"Save and load whole-number settings correctly.",
+		} },
 		{ "2.0.4", "2026-12-16", {
 			"Collapse repeated note-ons while parsing huge tracks, so a proven repeat stores one small note set instead of billions of notes and no longer sends them to the synth.",
 			"Stream the proven repeat track instead of buffering the whole 4 GB cycle in memory.",

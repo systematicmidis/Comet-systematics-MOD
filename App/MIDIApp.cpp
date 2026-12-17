@@ -885,7 +885,7 @@ void MIDIApp::UpdateOverlayRates()
 	if (TempoMap* map = seq->GetTempoMap())
 		threshold = map->SecsToTicksFromMap(seq->resolution, seconds);
 
-	overlayTrackCounter->Update(seq, seconds, threshold, overlayWeights, overlayPlainWeights,
+	overlayTrackCounter->Update(seq, seq->GetSequenceID(), seconds, threshold, overlayTrackShares,
 		noteCounterInfo->polyphony.shown);
 
 	const uint64_t plain = overlayTrackCounter->PlayedPlain();
@@ -905,32 +905,77 @@ void MIDIApp::UpdateOverlayRates()
 
 void MIDIApp::RebuildOverlayWeights(MIDISequence* sequence)
 {
-	if (sequence == overlayWeightsSequence && config.multiplier.trackWeights == overlayWeightsConfig)
+	const uint64_t sequenceID = sequence->GetSequenceID();
+	if (sequence == overlayWeightsSequence && sequenceID == overlayWeightsSequenceID
+		&& config.multiplier.trackWeights == overlayWeightsConfig)
 		return;
 
 	overlayWeightsSequence = sequence;
+	overlayWeightsSequenceID = sequenceID;
 	overlayWeightsConfig = config.multiplier.trackWeights;
 
 	const size_t trackCount = std::max<size_t>(1, sequence->noteTrackCount);
-	overlayWeights.assign(trackCount, 1);
-	overlayPlainWeights.assign(trackCount, 1);
+	overlayTrackShares.assign(trackCount, TrackNoteShare{});
 
-	// A track's resolved weight is how hard its own multiplier farms it times how many original
-	// notes each stored note stands for (repeated tracks and collapsed repeated note-ons).
+	// Each track's full original note count is spread over its stored notes. This keeps the
+	// playback and audio deduplicated while the counter still reaches the original MIDI count.
 	const std::vector<uint32_t>& multiplicity = sequence->noteTrackMultiplicity;
 	const std::vector<uint64_t>& original = sequence->noteTrackOriginalNotes;
 	const std::vector<uint64_t>& stored = sequence->noteTrackStoredNotes;
+
+	// Older loader paths did not fill the stored counts; count them once in that case.
+	std::vector<uint64_t> storedFallback;
+	if (stored.size() < trackCount)
+	{
+		storedFallback.assign(trackCount, 0);
+		for (const NoteSequence& notes : sequence->mergedNotes)
+		{
+			const size_t count = notes.Size();
+			for (size_t i = 0; i < count; ++i)
+			{
+				const uint16_t track = notes.GetTrack(i);
+				if (track < storedFallback.size())
+					storedFallback[track]++;
+			}
+		}
+	}
+	const std::vector<uint64_t>& storedSource = stored.size() >= trackCount ? stored : storedFallback;
+
 	for (size_t track = 0; track < trackCount; ++track)
 	{
-		uint64_t base = 1;
-		if (track < original.size() && track < stored.size() && stored[track] > 0)
-			base = std::max<uint64_t>(1, (original[track] + stored[track] / 2) / stored[track]);
-		else if (track < multiplicity.size() && multiplicity[track] > 0)
-			base = multiplicity[track];
+		const uint64_t storedCount = track < storedSource.size() ? storedSource[track] : 0;
+
+		uint64_t originalCount = 0;
+		if (track < original.size())
+		{
+			originalCount = original[track];
+		}
+		else
+		{
+			const uint64_t copies = track < multiplicity.size() && multiplicity[track] > 0
+				? multiplicity[track] : 1;
+			originalCount = storedCount * copies;
+		}
 
 		const uint64_t weightForTrack = (uint64_t)config.multiplier.WeightFor((uint16_t)track);
-		overlayWeights[track] = base * weightForTrack;
-		overlayPlainWeights[track] = base;
+		TrackNoteShare share{};
+		share.storedNotes = storedCount;
+		if (storedCount > 0)
+		{
+			if (weightForTrack == 0)
+			{
+				share.plainQuotient = originalCount / storedCount;
+				share.plainRemainder = originalCount % storedCount;
+			}
+			else
+			{
+				const uint64_t weightedTotal = originalCount > UINT64_MAX / weightForTrack
+					? UINT64_MAX : originalCount * weightForTrack;
+				share.weightedQuotient = weightedTotal / storedCount;
+				share.weightedRemainder = weightedTotal % storedCount;
+			}
+		}
+		overlayTrackShares[track] = share;
 	}
 }
 

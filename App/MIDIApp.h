@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Config/MIDIPlayerConfig.h"
+#include "../Render/NoteCounter/TrackNoteCounter.h"
 #include "VideoRender/RenderSettings.h"
 
 #include <memory>
@@ -31,7 +32,6 @@ class FFmpegPipe;
 class AbstractMIDILoader;
 class MIDISequence;
 class Localization;
-class TrackNoteCounter;
 class GraphOverlayRenderer;
 class CounterChartScan;
 struct CJCMCGChart;
@@ -216,10 +216,11 @@ private:
 	std::shared_ptr<CJCMCGChart> counterChart;
 	std::string counterSourcePath;
 	std::string counterSourceWarning;
-	// Resolved weight per note track, rebuilt when the sequence or the track weights change.
-	std::vector<uint64_t> overlayWeights{};
-	std::vector<uint64_t> overlayPlainWeights{};
+	// Original note total spread over the stored notes of each track, rebuilt when the sequence
+	// or the track weights change.
+	std::vector<TrackNoteShare> overlayTrackShares{};
 	const MIDISequence* overlayWeightsSequence = nullptr;
+	uint64_t overlayWeightsSequenceID = 0;
 	std::vector<MIDIPlayerConfig::TrackWeight> overlayWeightsConfig{};
 	uint64_t plainPlayedNotes = 0;
 	uint64_t plainNotesPerSecond = 0;

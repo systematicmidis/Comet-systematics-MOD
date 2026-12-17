@@ -47,6 +47,7 @@ private:
 	// Per-track note totals for the multiplier's track list. Counting walks all the note data, so
 	// they are cached until a different MIDI is loaded.
 	const MIDISequence* trackTotalsSequence = nullptr;
+	uint64_t trackTotalsSequenceID = 0;
 	std::vector<uint64_t> trackNoteTotals;
 	const std::vector<uint64_t>& TrackNoteTotals(const MIDISequence* sequence);
 
