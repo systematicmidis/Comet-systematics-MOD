@@ -49,6 +49,21 @@ private:
 	std::function<void()> clickAction;
 };
 
+class MenuSeparator : public MenuItem
+{
+public:
+	MenuSeparator()
+	{
+		label.clear();
+		SetEnabled(false);
+	}
+
+	void Draw() override
+	{
+		ImGui::Separator();
+	}
+};
+
 class MenuCheckbox : public MenuItem
 {
 public:

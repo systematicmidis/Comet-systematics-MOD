@@ -186,7 +186,7 @@ add_executable(Comet
     App/Dialog/RenderVideoDialog.cpp
     App/Dialog/SettingsDialog.cpp
     App/Dialog/SettingsDialogModTab.cpp
-    App/Dialog/WhatsNewDialog.cpp
+    App/Dialog/HelpDialog.cpp
     App/UI/Dialog.h
     App/UI/NavigationBar.cpp
     App/UI/Themes/Themes.cpp

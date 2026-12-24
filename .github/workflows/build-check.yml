@@ -1,0 +1,46 @@
+name: Build check
+
+# Checks every push and pull request so a compile break is seen before a release is made.
+# This is the same Windows build as the release, limited to four compiler jobs and the
+# Comet target so it fits easily on a GitHub runner.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-windows-${{ hashFiles('vcpkg.json', '.gitmodules') }}
+
+      # actions/checkout clones submodules with --depth 1. vcpkg then cannot
+      # read the commit named in vcpkg.json (builtin-baseline), and the
+      # Configure step fails with "failed to `git show` versions/baseline.json".
+      - name: Deepen vcpkg
+        shell: bash
+        run: |
+          if [ "$(git -C external/vcpkg rev-parse --is-shallow-repository)" = "true" ]; then
+            git -C external/vcpkg fetch --unshallow --tags
+          fi
+
+      - name: Configure
+        run: cmake -B build -S . -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --target Comet --parallel 4

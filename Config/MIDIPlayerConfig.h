@@ -59,8 +59,12 @@ struct MIDIPlayerConfig
 {
 	struct ConfigApp
 	{
+		static constexpr size_t MAX_RECENT_FILES = 10;
+
 		size_t currThemeID = 0;
 		std::string language = "en-US";
+		// Last MIDI files that finished loading, newest first. Shown in File > Open recent.
+		std::vector<std::string> recentFiles;
 	};
 
 	struct ConfigOverlayInfo

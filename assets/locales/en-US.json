@@ -8,6 +8,10 @@
 
     "menu.file": "File",
     "menu.file.open": "Open...",
+    "menu.file.recent": "Open recent",
+    "menu.file.recent.clear": "Clear recent files",
+    "menu.file.recent.empty": "No recent files",
+    "menu.file.reload": "Reload",
     "menu.file.render": "Render to video...",
     "menu.file.diagnose": "Diagnose MIDI...",
     "menu.file.screenshot": "Take screenshot",
@@ -27,6 +31,7 @@
     "menu.help.discord": "Join our Discord server",
     "menu.help.kofi": "Buy ponluxime a coffee",
     "menu.help.update": "Check for updates",
+    "menu.help.help": "Comet Help",
 
     "nav.notesize": "Note size (in ticks)",
     "nav.playspeed": "Playback speed (%)",
@@ -176,6 +181,9 @@
     "menu.help.whatsnew": "What's New",
     "dialog.whatsnew.title": "What's New",
     "dialog.whatsnew.intro": "You are running Comet %s. Every version below lists what it added, removed or changed.",
+    "dialog.help.title": "Help",
+    "dialog.help.search.hint": "Search topics...",
+    "dialog.help.noresults": "No topics match this search.",
 
     "dialog.settings.visual.counter.style": "Style",
     "dialog.settings.visual.counter.style.0": "Ultralight MIDI Player",

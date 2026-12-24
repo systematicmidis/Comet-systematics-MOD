@@ -22,7 +22,7 @@ class SettingsDialog;
 class MessageDialog;
 class ArchiveEntryDialog;
 class LoadReportDialog;
-class WhatsNewDialog;
+class HelpDialog;
 struct GLFWwindow;
 
 struct WindowLaunchOptions
@@ -106,6 +106,7 @@ private:
 	void StartEntryScan(const std::string& path);
 	void PollEntryScan();
 	void CheckForFileChanges();
+	void AddRecentFile(const std::string& path);
 	void PrepareBatchRender();
 	void StartNextBatchJob();
 	void UpdateBatchRender();
@@ -143,6 +144,8 @@ private:
 	std::filesystem::file_time_type lastLoadWriteTime{};
 	bool hasLastLoadWriteTime = false;
 	double nextLoadFileCheck = 0.0;
+	// Path of the last load that was added to File > Open recent.
+	std::string lastReportedLoadPath;
 
 	// batch render state (--render)
 	bool isBatchRunning = false;
@@ -159,5 +162,5 @@ private:
 	std::unique_ptr<MessageDialog> messageDialog;
 	std::unique_ptr<ArchiveEntryDialog> archiveEntryDialog;
 	std::unique_ptr<LoadReportDialog> loadReportDialog;
-	std::unique_ptr<WhatsNewDialog> whatsNewDialog;
+	std::unique_ptr<HelpDialog> helpDialog;
 };

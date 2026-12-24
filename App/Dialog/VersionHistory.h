@@ -3,8 +3,9 @@
 #include <string>
 #include <vector>
 
-// Help > What's New shows this list. Newest version first; each bullet is something the
-// version added, removed or changed, taken from the commits it was released from.
+// The Help window's "What's new" page (also opened by Help > What's New) shows this list.
+// Newest version first; each bullet is something the version added, removed or changed, taken
+// from the commits it was released from.
 struct CometVersionEntry
 {
 	const char* version;
@@ -15,6 +16,12 @@ struct CometVersionEntry
 inline const std::vector<CometVersionEntry>& GetCometVersionHistory()
 {
 	static const std::vector<CometVersionEntry> history = {
+		{ "2.0.6", "2026-12-24", {
+			"Add the Help window with searchable topics, the About page and the version history; Help > What's New opens it.",
+			"Add File > Open recent with the last 10 MIDI files, saved in config.yml.",
+			"Fill in the missing translations in every language and translate the new menu and Help window text.",
+			"Add a GitHub Actions build check on every push and pull request.",
+		} },
 		{ "2.0.5", "2026-12-17", {
 			"Keep the note counter on the original MIDI note count after dedupe, while playback and audio stay deduplicated.",
 			"Fix Synthesia dark notes disappearing when the app restarts.",

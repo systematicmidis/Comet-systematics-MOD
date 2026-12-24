@@ -137,6 +137,20 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			ConfigApp app;
 			app.currThemeID = appSec->GetInt("themeID", 0);
 			app.language = appSec->GetString("language", "en-US");
+
+			const YAML::Node recent = root["app"]["recentFiles"];
+			if (recent && recent.IsSequence())
+			{
+				for (const YAML::Node& entry : recent)
+				{
+					if (!entry.IsScalar()) continue;
+					const std::string path = entry.as<std::string>("");
+					if (path.empty()) continue;
+					app.recentFiles.push_back(path);
+					if (app.recentFiles.size() >= ConfigApp::MAX_RECENT_FILES) break;
+				}
+			}
+
 			this->app = app;
 		}
 
@@ -348,6 +362,9 @@ void MIDIPlayerConfig::SaveConfig()
 
 	config["app"]["themeID"] = app.currThemeID;
 	config["app"]["language"] = app.language;
+	config["app"]["recentFiles"] = YAML::Node(YAML::NodeType::Sequence);
+	for (const std::string& recent : app.recentFiles)
+		config["app"]["recentFiles"].push_back(recent);
 
 	config["overlay"]["scale"] = overlayInfo.scale;
 	config["overlay"]["blurBehind"] = overlayInfo.blurBehind;

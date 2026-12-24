@@ -102,6 +102,8 @@ public:
 	ColorPaletteList* GetColorList() { return colorList.get(); }
 	NavigationBar* GetNavigationBar() { return navigationBar.get(); }
 	std::string GetLastLoadedMIDIName() const { return pendingTitle; }
+	// Shared GL texture of assets/icons/icon512.png (the window icon / intro logo), for dialogs.
+	unsigned int GetIntroLogoTexture() const { return introLogoTex; }
 
 	// What the last load found, for File > Load report. The numbers are measured once
 	// the sequence is ready, so they are exactly the ones the renderer plays.

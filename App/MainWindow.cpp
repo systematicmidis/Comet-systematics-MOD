@@ -7,7 +7,7 @@
 #include "Dialog/MessageDialog.h"
 #include "Dialog/ArchiveEntryDialog.h"
 #include "Dialog/LoadReportDialog.h"
-#include "Dialog/WhatsNewDialog.h"
+#include "Dialog/HelpDialog.h"
 #include "Utils.h"
 #include <filesystem>
 #include "IO/ArchiveLoader.h"
@@ -23,6 +23,7 @@
 #include "Config/MIDIPlayerConfig.h"
 #include "UpdateChecker.h"
 #include "App/Localization/Localization.h"
+#include <algorithm>
 #include <format>
 
 #define GLFW_INCLUDE_NONE
@@ -38,6 +39,35 @@ namespace
 {
 	// REFACTOR: one caller per translation unit, matching the WindowSystem/Localization convention.
 	static inline Logger::LogCaller logger = Logger::GetCaller("MainWindow");
+
+	std::string Utf8PathPart(const std::string& path, bool parent)
+	{
+		const std::filesystem::path fsPath = Utils::PathFromUtf8(path);
+		const auto u8 = (parent ? fsPath.parent_path().filename() : fsPath.filename()).u8string();
+		return std::string(u8.begin(), u8.end());
+	}
+
+	// A recent file shows its file name; when two entries share a name, the parent folder is added
+	// so they can be told apart.
+	std::string RecentFileLabel(const std::vector<std::string>& recent, size_t index)
+	{
+		std::string label = Utf8PathPart(recent[index], false);
+		if (label.empty())
+			label = recent[index];
+
+		const bool duplicate = std::any_of(recent.begin(), recent.end(),
+			[&recent, index, &label](const std::string& other)
+			{
+				return &other != &recent[index] && Utf8PathPart(other, false) == label;
+			});
+		if (duplicate)
+		{
+			const std::string parent = Utf8PathPart(recent[index], true);
+			if (!parent.empty())
+				label += " (" + parent + ")";
+		}
+		return label;
+	}
 }
 
 MainWindow::MainWindow(const char* title)
@@ -114,12 +144,12 @@ void MainWindow::InitializeDialogs()
 	messageDialog = std::make_unique<MessageDialog>(midiApp->GetLocalization());
 	archiveEntryDialog = std::make_unique<ArchiveEntryDialog>(this, midiApp->GetLocalization());
 	loadReportDialog = std::make_unique<LoadReportDialog>(midiApp.get());
-	whatsNewDialog = std::make_unique<WhatsNewDialog>(midiApp->GetLocalization());
+	helpDialog = std::make_unique<HelpDialog>(midiApp.get());
 
 	for (Dialog* d : std::initializer_list<Dialog*>{
 		diagnosisDialog.get(), loadingDialog.get(), renderVideoDialog.get(),
 		settingsDialog.get(), messageDialog.get(), archiveEntryDialog.get(),
-		loadReportDialog.get(), whatsNewDialog.get() })
+		loadReportDialog.get(), helpDialog.get() })
 	{
 		d->Attach(&windowSystem, mainWindow);
 	}
@@ -414,10 +444,37 @@ void MainWindow::BuildMenuBar()
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.open"), [this]() {
 		this->OpenMIDIDialog();
 		}));
-	fileMenu.AddItem(new MenuButton("Reload", [this]() {
+
+	SubMenu* recentMenu = new SubMenu(TRANSLATE("menu.file.recent"));
+	fileMenu.AddItem(recentMenu);
+	{
+		const std::vector<std::string>& recentFiles = midiApp->GetConfig()->app.recentFiles;
+		if (recentFiles.empty())
+		{
+			recentMenu->AddItem(new MenuButton(TRANSLATE("menu.file.recent.empty"), []() {}, false));
+		}
+		else
+		{
+			for (size_t i = 0; i < recentFiles.size(); ++i)
+			{
+				const std::string path = recentFiles[i];
+				recentMenu->AddItem(new MenuButton(RecentFileLabel(recentFiles, i), [this, path]() {
+					this->LoadMIDIFile(path);
+					}));
+			}
+			recentMenu->AddItem(new MenuSeparator());
+			recentMenu->AddItem(new MenuButton(TRANSLATE("menu.file.recent.clear"), [this]() {
+				midiApp->GetConfig()->app.recentFiles.clear();
+				midiApp->SaveSettings();
+				BuildMenuBar();
+				}));
+		}
+	}
+
+	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.reload"), [this]() {
 		this->ReloadMIDIFile();
 		}));
-	fileMenu.AddItem(new MenuButton("Load report", [this]() {
+	fileMenu.AddItem(new MenuButton(TRANSLATE("dialog.load_report.title"), [this]() {
 		if (this->loadReportDialog) this->loadReportDialog->Open();
 		}));
 	fileMenu.AddItem(new MenuButton(TRANSLATE("menu.file.render"), [this]() {
@@ -450,8 +507,11 @@ void MainWindow::BuildMenuBar()
 		this->settingsDialog->Open();
 		}));
 	SubMenu& helpMenu = menuBuilder.CreateMenu(TRANSLATE("menu.help"));
+	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.help"), [this]() {
+		if (this->helpDialog) this->helpDialog->Open();
+		}));
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.whatsnew"), [this]() {
-		if (this->whatsNewDialog) this->whatsNewDialog->Open();
+		if (this->helpDialog) this->helpDialog->OpenPage("whatsnew");
 		}));
 	helpMenu.AddItem(new MenuButton(TRANSLATE("menu.help.kofi"), [this]() {
 		Utils::OpenURL("https://ko-fi.com/ponluxime");
@@ -558,6 +618,24 @@ void MainWindow::SetTitleInfo(std::string midiName)
 	mainWindow->SetTitle(title + " | " + titleInfo);
 }
 
+void MainWindow::AddRecentFile(const std::string& path)
+{
+	if (path.empty() || !midiApp) return;
+
+	std::vector<std::string>& recent = midiApp->GetConfig()->app.recentFiles;
+	const auto it = std::find_if(recent.begin(), recent.end(),
+		[&path](const std::string& entry) { return Utils::EqualsIgnoreCase(entry, path); });
+	if (it == recent.begin()) return; // already the newest entry
+
+	if (it != recent.end()) recent.erase(it);
+	recent.insert(recent.begin(), path);
+	if (recent.size() > MIDIPlayerConfig::ConfigApp::MAX_RECENT_FILES)
+		recent.resize(MIDIPlayerConfig::ConfigApp::MAX_RECENT_FILES);
+
+	midiApp->SaveSettings();
+	BuildMenuBar();
+}
+
 void MainWindow::Run()
 {
 	// launch options
@@ -581,6 +659,18 @@ void MainWindow::Run()
 		PollEntryScan();
 		CheckForFileChanges();
 		UpdateBatchRender();
+
+		// A load that finished adds its file to File > Open recent. The report becomes valid only
+		// when the sequence is applied, so a load that failed never reaches the list.
+		if (!isBatchRunning && midiApp)
+		{
+			const MIDIApp::LoadReport& report = midiApp->GetLastLoadReport();
+			if (report.valid && report.path != lastReportedLoadPath)
+			{
+				lastReportedLoadPath = report.path;
+				AddRecentFile(report.path);
+			}
+		}
 		if (!isBatchRunning)
 		{
 			// A load that failed is reported after the loader stopped, instead of letting its
