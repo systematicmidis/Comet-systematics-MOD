@@ -66,6 +66,8 @@ private:
 	std::thread playerThread;
 
 	std::atomic_bool muted = false;
+	// True while the synth has the 31-EDO scale tuning from resync(); Stop puts it back.
+	std::atomic_bool edo31Active{ false };
 
 	// ---- generator -> player ring buffer (single producer, single consumer) ----
 	struct SchedEvent
@@ -97,6 +99,6 @@ private:
 	std::condition_variable spaceCV;
 
 	void GeneratorLoop(MIDISequence* seq);
-	void PlayerLoop(std::shared_ptr<MIDITimer> timer);
+	void PlayerLoop(std::shared_ptr<MIDITimer> timer, MIDISequence* playSeq);
 	void MAESTRO_CALL OnLog(void* user, uint32_t level, const char* message);
 };

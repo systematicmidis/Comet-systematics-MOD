@@ -50,6 +50,11 @@ public:
 	long length = 0;
 	uint32_t longestNoteLength = 0;
 	bool timeBased = false;
+	// True when the song is played as 31-EDO (MIDI note numbers are 31-EDO steps): the audio
+	// engines map each message to the three tuned lanes (EDO31Tuning::MapMessage) and give the
+	// synth the scale tuning. The stored notes keep their keys, so the renderers show them as
+	// written.
+	bool edo31Tuned = false;
 	MIDISequence();
 	MIDISequence(const char* name);
 	~MIDISequence();

@@ -21,7 +21,7 @@
 ; Keep in sync with COMET_VERSION in Comet.h. The release workflow passes the tag
 ; version with /DAppVersion=<version>, which overrides this value.
 #ifndef AppVersion
-  #define AppVersion "2.0.6"
+  #define AppVersion "2.0.7"
 #endif
 #define AppPublisher "systematicmidis"
 

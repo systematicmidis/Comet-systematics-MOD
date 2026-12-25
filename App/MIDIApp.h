@@ -68,6 +68,8 @@ public:
 	void LoadResources();
 	void LoadColorPalettes();
 	void LoadMIDI(const char* path, const std::string& archiveEntry = {});
+	// Loads the built-in splash MIDI (see App/SplashMidi.h) from memory. Used once at startup.
+	void LoadSplashMIDI();
 	void UnloadMIDI();
 	void UpdatePendingSequence();
 	void RenderMIDIVideo(const RenderSettings& renderSettings);
@@ -95,6 +97,10 @@ public:
 	// still read in full, so the notes and the note-block index can never change.
 	bool IsFastDedupeEnabled() const { return config.midi.fastDedupe; }
 	void SetFastDedupeEnabled(bool on) { config.midi.fastDedupe = on; }
+
+	// 31-EDO tuning (MIDI note numbers are 31-EDO steps, as in PFAviz++). Saved in config.yml.
+	bool IsEDO31TuningEnabled() const { return config.midi.edo31Tuning; }
+	void SetEDO31TuningEnabled(bool on);
 	RenderView* GetRenderView() { return renderView.get(); }
 	std::shared_ptr<MIDITimer> GetTimer() { return timer; }
 	Progress* GetProgress() { return prog; }
@@ -123,6 +129,7 @@ public:
 		size_t tempos = 0;
 		size_t timeSignatures = 0;
 		bool timeBased = false;
+		bool splash = false; // loaded from the built-in splash data, not from a file
 
 		// What the repeats did to the load: how many notes the distinct tracks hold, how many were
 		// counted, and how many had to be stored.
@@ -239,6 +246,9 @@ private:
 	};
 	PendingLoad pendingLoad;
 	void StartPendingLoad();
+	// Starts the detached load of the loader's MIDI. `splash` marks the built-in splash song.
+	void StartLoadThread(std::unique_ptr<AbstractMIDILoader> newLoader, std::string pathStr,
+		std::string entryStr, bool splash);
 
 	LoadReport lastLoadReport;
 	LoadReport pendingLoadReport;

@@ -46,6 +46,20 @@ namespace
 		}
 	}
 
+	typedef UINT (WINAPI *KDMAPI_Long)(MIDIHDR*, UINT);
+
+	UINT GuardLong(KDMAPI_Long fn, MIDIHDR* hdr)
+	{
+		__try
+		{
+			return fn(hdr, sizeof(MIDIHDR));
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+			return MMSYSERR_ERROR;
+		}
+	}
+
 	bool GuardFreeLibrary(HMODULE module)
 	{
 		__try
@@ -197,6 +211,11 @@ bool MIDIOut::OpenOmniMidi()
 		Send = (KDMAPI_Send)GetProcAddress(omni, "SendDirectData");
 	}
 
+	// Optional: older OmniMIDI builds have no long-message calls; SysEx is then dropped.
+	if (!SendLongData) SendLongData = (LongMsgFn)GetProcAddress(omni, "SendDirectLongData");
+	if (!PrepareLongData) PrepareLongData = (LongMsgFn)GetProcAddress(omni, "PrepareLongData");
+	if (!UnprepareLongData) UnprepareLongData = (LongMsgFn)GetProcAddress(omni, "UnprepareLongData");
+
 	if (!InitStream || !Send)
 	{
 		lastError = "OmniMIDI is missing the functions Comet needs. Reinstall it.";
@@ -275,6 +294,9 @@ void MIDIOut::Shutdown()
 	deviceName.clear();
 	winmmSendFailed = false;
 	attempted = false;
+	SendLongData = nullptr;
+	PrepareLongData = nullptr;
+	UnprepareLongData = nullptr;
 }
 
 void MIDIOut::SendEvent(uint32_t msg)
@@ -298,6 +320,40 @@ void MIDIOut::SendEvent(uint32_t msg)
 		Send = nullptr;
 		std::cout << "The MIDI driver faulted while playing a note. Audio is off for this session." << std::endl;
 	}
+}
+
+bool MIDIOut::SendSysEx(const uint8_t* data, size_t len)
+{
+	if (!data || len == 0) return false;
+
+	if (winmm)
+	{
+		MIDIHDR hdr{};
+		hdr.lpData = (LPSTR)data;
+		hdr.dwBufferLength = static_cast<DWORD>(len);
+		if (midiOutPrepareHeader(winmm, &hdr, sizeof(hdr)) != MMSYSERR_NOERROR)
+			return false;
+		const MMRESULT result = midiOutLongMsg(winmm, &hdr, sizeof(hdr));
+		// The buffer must stay valid until the port is done with it (at most a second).
+		for (int i = 0; result == MMSYSERR_NOERROR && i < 1000 && !(hdr.dwFlags & MHDR_DONE); ++i)
+			Sleep(1);
+		midiOutUnprepareHeader(winmm, &hdr, sizeof(hdr));
+		return result == MMSYSERR_NOERROR;
+	}
+
+	if (!initialized || !SendLongData || !PrepareLongData || !UnprepareLongData)
+		return false;
+
+	MIDIHDR hdr{};
+	hdr.lpData = (LPSTR)data;
+	hdr.dwBufferLength = static_cast<DWORD>(len);
+	if (GuardLong(PrepareLongData, &hdr) != MMSYSERR_NOERROR)
+		return false;
+	const UINT result = GuardLong(SendLongData, &hdr);
+	for (int i = 0; result == MMSYSERR_NOERROR && i < 1000 && !(hdr.dwFlags & MHDR_DONE); ++i)
+		Sleep(1);
+	GuardLong(UnprepareLongData, &hdr);
+	return result == MMSYSERR_NOERROR;
 }
 
 #else
@@ -397,5 +453,12 @@ void MIDIOut::SendEvent(uint32_t msg)
 {
 	if (sendDirectData)
 		sendDirectData(msg);
+}
+
+bool MIDIOut::SendSysEx(const uint8_t* data, size_t len)
+{
+	(void)data;
+	(void)len;
+	return false;
 }
 #endif

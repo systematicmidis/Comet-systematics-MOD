@@ -978,6 +978,28 @@ void SettingsDialog::DrawMIDITab()
 				if (ImGui::Checkbox("##fastDedupe", &fast))
 					app->SetFastDedupeEnabled(fast);
 			});
+
+		layout.AddFieldWithTooltip("##edo31Tuning",
+			"31 EDO tuning",
+			"Play 31-EDO MIDI files the way PFAviz++ does: MIDI note numbers count 31-EDO steps, 31 "
+			"steps an octave. Notes move onto three tuned channels per channel group (MIDI Tuning "
+			"Standard scale tuning), so they play at their 31-EDO pitches. Changing this reloads the "
+			"loaded MIDI. Saved in config.yml.",
+			[&]()
+			{
+				bool on = app->IsEDO31TuningEnabled();
+				if (ImGui::Checkbox("##edo31Tuning", &on))
+					app->SetEDO31TuningEnabled(on);
+			});
+
+		layout.AddFieldWithTooltip("##showSplashMidi",
+			"Show Splash MIDI",
+			"Load the built-in splash MIDI (Splash MIDI.mid) when Comet starts. It loads with no intro card. "
+			"On by default. Takes effect the next time Comet starts. Saved in config.yml.",
+			[&]()
+			{
+				ImGui::Checkbox("##showSplashMidi", &config->midi.showSplashMidi);
+			});
 	}
 
 	ImGui::Spacing();

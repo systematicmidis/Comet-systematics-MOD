@@ -226,6 +226,8 @@ void MIDIPlayerConfig::LoadConfigOrDefault()
 			midi.loadNotesOnly = midiSec->GetBoolean("loadNotesOnly", false);
 			midi.usePlayThread = midiSec->GetBoolean("usePlayThread", true);
 			midi.fastDedupe = midiSec->GetBoolean("fastDedupe", false);
+			midi.edo31Tuning = midiSec->GetBoolean("edo31Tuning", false);
+			midi.showSplashMidi = midiSec->GetBoolean("showSplashMidi", true);
 			midi.playSpeed = std::clamp(midiSec->GetFloat("playSpeed", 1.0f), 0.01f, 3.0f);
 			midi.cjcmcgPath = midiSec->GetString("cjcmcgPath", "");
 			midi.cjcmcgStretch = midiSec->GetBoolean("cjcmcgStretch", false);
@@ -397,6 +399,8 @@ void MIDIPlayerConfig::SaveConfig()
 	config["midi"]["loadNotesOnly"] = midi.loadNotesOnly;
 	config["midi"]["usePlayThread"] = midi.usePlayThread;
 	config["midi"]["fastDedupe"] = midi.fastDedupe;
+	config["midi"]["edo31Tuning"] = midi.edo31Tuning;
+	config["midi"]["showSplashMidi"] = midi.showSplashMidi;
 	config["midi"]["playSpeed"] = midi.playSpeed;
 	config["midi"]["cjcmcgPath"] = midi.cjcmcgPath;
 	config["midi"]["cjcmcgStretch"] = midi.cjcmcgStretch;

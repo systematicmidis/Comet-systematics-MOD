@@ -8,6 +8,7 @@
 #include <locale>
 #include <algorithm>
 #include "MIDI/MIDIDefs.h"
+#include "MIDI/EDO31Tuning.h"
 #include "MIDI/TempoMap.h"
 #include "Utils.h"
 #include "resource.h"
@@ -248,7 +249,18 @@ void PrerenderedEngine::EventGeneratorLoop(MIDISequence* src, uint64_t id)
 
     for (const auto& ev : src->mergedEvents)
     {
-        localEvents.push_back({ (uint32_t)ev.tick, ev.message });
+        if (src->edo31Tuned)
+        {
+            // 31-EDO: channel state goes to the group's three lanes; system messages pass.
+            uint32_t mapped[3];
+            const int count = EDO31Tuning::MapMessage(ev.message, mapped);
+            for (int k = 0; k < count; ++k)
+                localEvents.push_back({ (uint32_t)ev.tick, mapped[k] });
+        }
+        else
+        {
+            localEvents.push_back({ (uint32_t)ev.tick, ev.message });
+        }
         if (stopFlag) break;
     }
 
@@ -264,6 +276,20 @@ void PrerenderedEngine::EventGeneratorLoop(MIDISequence* src, uint64_t id)
             uint8_t nNote = notes.GetKey(j);
             uint8_t nChannel = notes.GetChannel(j);
             uint8_t nVel = notes.GetVelocity(j);
+
+            if (src->edo31Tuned)
+            {
+                // 31-EDO: the step moves to its lane channel and piano key.
+                uint8_t mappedChannel = 0, mappedKey = 0;
+                EDO31Tuning::Pitch(nNote, nChannel, mappedChannel, mappedKey);
+                if (mappedKey >= 128)
+                {
+                    if (stopFlag) break;
+                    continue; // past the MIDI keys: not played
+                }
+                nNote = mappedKey;
+                nChannel = mappedChannel;
+            }
 
             localEvents.push_back({
                 nTick,
@@ -335,6 +361,23 @@ void PrerenderedEngine::RenderLoop(double initialStartTime)
     if (!tempoMap) return;
 
     bassMidi = std::make_unique<BASSMIDI>(maxVoices, noFx);
+
+    // 31-EDO: tune each lane channel's twelve pitch classes to the same 31-EDO offsets the
+    // MTS scale/octave messages carry (PFAviz++'s scheme), so the mapped notes play in tune.
+    if (localSeq->edo31Tuned)
+    {
+        for (int channel = 0; channel < 16; ++channel)
+        {
+            if (channel == 9) continue; // drums are not tuned
+            const int lane = channel < 9 ? channel % 3 : (channel - 10) % 3;
+            const uint8_t* message = EDO31Tuning::ScaleMessages[lane];
+            for (int pc = 0; pc < 12; ++pc)
+            {
+                const int value = ((int)message[8 + pc * 2] << 7) | message[9 + pc * 2];
+                bassMidi->SetScaleTuning(channel, pc, value);
+            }
+        }
+    }
     
     {
         std::shared_ptr<MIDITimer> currentTimer;

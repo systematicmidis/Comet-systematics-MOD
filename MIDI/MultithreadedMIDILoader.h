@@ -23,6 +23,10 @@ public:
 	}
 
 	std::unique_ptr<MIDISequence> Load(bool timeBasedLoading = false) override;
+	std::unique_ptr<MIDISequence> LoadFromMemory(const uint8_t* data, size_t dataSize, bool timeBasedLoading = false) override;
+
+	// Plays the file as 31-EDO (MIDI note numbers are 31-EDO steps); see MIDI/EDO31Tuning.h.
+	void SetEDO31Tuning(bool on) { edo31Tuning = on; }
 
 	// 0 leaves the worker count to the machine; 1 parses on this thread.
 	void SetWorkerLimit(size_t workers) { workerLimit = workers; }
@@ -86,6 +90,7 @@ private:
 	std::atomic<size_t> tracksProcessed{ 0 };
 	size_t workerLimit = 0;
 	bool deduplicateRepeatedTracks = true;
+	bool edo31Tuning = false;
 
 	// Progress of the decompression phase, read by the loading dialog's bar.
 	std::atomic<uint64_t> archiveDone{ 0 };

@@ -159,7 +159,7 @@ void MainWindow::OpenMIDIDialog()
 {
 	std::string outPath;
 	// Archives and compressed MIDIs are accepted too; the loader picks the MIDI inside them.
-	Utils::ChooseFile(outPath, "mid,midi,kar,7z,001,zip,xz,lzma,gz,bz2,bzip2,zst,zstd,lz4,rar,r00,tar,tgz,tbz,tbz2,txz,cab");
+	Utils::ChooseFile(outPath, "mid,mid31,midi,kar,7z,001,zip,xz,lzma,gz,bz2,bzip2,zst,zstd,lz4,rar,r00,tar,tgz,tbz,tbz2,txz,cab");
 	if (outPath.empty()) return;
 	LoadMIDIFile(outPath);
 }
@@ -647,6 +647,12 @@ void MainWindow::Run()
 	{
 		LoadMIDIFile(options.midi);
 	}
+	else if (midiApp->GetConfig()->midi.showSplashMidi)
+	{
+		// The built-in splash song loads when Comet starts. It has no file, so it is not
+		// added to File > Open recent and cannot be reloaded from disk.
+		midiApp->LoadSplashMIDI();
+	}
 
 	while (!mainWindow->ShouldClose())
 	{
@@ -665,7 +671,7 @@ void MainWindow::Run()
 		if (!isBatchRunning && midiApp)
 		{
 			const MIDIApp::LoadReport& report = midiApp->GetLastLoadReport();
-			if (report.valid && report.path != lastReportedLoadPath)
+			if (report.valid && !report.path.empty() && report.path != lastReportedLoadPath)
 			{
 				lastReportedLoadPath = report.path;
 				AddRecentFile(report.path);

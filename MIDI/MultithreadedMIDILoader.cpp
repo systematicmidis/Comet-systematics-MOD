@@ -386,6 +386,20 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Load(bool timeBasedLoadin
 	return finish(LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading));
 }
 
+std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadFromMemory(const uint8_t* data, size_t dataSize,
+	bool timeBasedLoading)
+{
+	running = true;
+	tracksProcessed = 0;
+	archiveDone = 0;
+	archiveTotal = 0;
+	decodeMs = 0;
+	details = LoadDetails{};
+
+	ownedBytes.assign(data, data + dataSize);
+	return LoadFromBytes(ownedBytes.data(), ownedBytes.size(), timeBasedLoading);
+}
+
 std::unique_ptr<MIDISequence> MultithreadedMIDILoader::LoadFromBytes(const uint8_t* data, size_t dataSize,
 	bool timeBasedLoading)
 {
@@ -835,6 +849,15 @@ std::unique_ptr<MIDISequence> MultithreadedMIDILoader::Assemble(std::vector<Pars
 	std::cout << "  Finishing up" << std::endl;
 	SetName("Finishing up...");
 	seq->mergedEvents = std::move(mergedEvents);
+
+	if (edo31Tuning)
+	{
+		// The notes and events stay as written (MIDI note numbers are 31-EDO steps), so the
+		// renderers show the song across its keys; the audio engines map each message to the
+		// three tuned lanes as they send it (see MIDI/EDO31Tuning.h).
+		logger.Info("31-EDO tuning on: notes are 31-EDO steps, mapped to three tuned lanes for audio");
+		seq->edo31Tuned = true;
+	}
 
 	SetName("Building tempo map...");
 	seq->tempoMap = std::make_unique<TempoMap>();

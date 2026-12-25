@@ -50,6 +50,7 @@
 #include "Localization/Localization.h"
 #include "App/Fonts.h"
 #include "IntroWatermark.h"
+#include "SplashMidi.h"
 #include "stb_image.h"
 
 #include "Debug/Logger.h"
@@ -155,6 +156,7 @@ std::unique_ptr<AbstractMIDILoader> MIDIApp::CreateLoader(const char* path, cons
 	loader->SetWorkerLimit(config.midi.multithreadedLoading ? 0 : 1);
 	loader->SetLoadOnlyNotes(config.midi.loadNotesOnly);
 	loader->SetLayeredDedupe(true);
+	loader->SetEDO31Tuning(config.midi.edo31Tuning);
 
 	// The archive reader is the only place the layers themselves can be skipped, and it is static
 	// because extraction happens before a loader exists. Fast DeDupe fills the layer to the size
@@ -178,6 +180,44 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 		return;
 	}
 
+	StartLoadThread(CreateLoader(path, archiveEntry), std::string(path), archiveEntry, false);
+}
+
+void MIDIApp::LoadSplashMIDI()
+{
+	std::lock_guard<std::mutex> lock(appMutex);
+
+	// Only the empty startup window takes the splash song; a load already running owns the
+	// loader and is not replaced.
+	if (loading || hasSequence)
+		return;
+
+	auto loader = std::make_unique<MultithreadedMIDILoader>("");
+	loader->SetWorkerLimit(config.midi.multithreadedLoading ? 0 : 1);
+	loader->SetLoadOnlyNotes(config.midi.loadNotesOnly);
+	loader->SetLayeredDedupe(true);
+	// The built-in splash song is a normal 12-tone MIDI, so 31-EDO tuning never changes it.
+	loader->SetEDO31Tuning(false);
+
+	StartLoadThread(std::move(loader), std::string(), std::string(), true);
+}
+
+void MIDIApp::SetEDO31TuningEnabled(bool on)
+{
+	if (config.midi.edo31Tuning == on)
+		return;
+
+	config.midi.edo31Tuning = on;
+
+	// Re-read the loaded song so the change is heard without opening it again by hand. The
+	// built-in splash song has no file to reload, so ReloadMIDIFile leaves it alone.
+	if (mainWindow && hasSequence && !rendering && !loading)
+		mainWindow->ReloadMIDIFile();
+}
+
+void MIDIApp::StartLoadThread(std::unique_ptr<AbstractMIDILoader> newLoader, std::string pathStr,
+	std::string entryStr, bool splash)
+{
 	UnloadMIDI();
 
 	// A sequence left by a load that was replaced must not be applied on top of this one.
@@ -193,12 +233,12 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 
 	// The app owns the loader, not the loading thread: the loading dialog reads its progress
 	// while the parse runs, so it has to stay alive until the UI has seen the load finish.
-	activeLoader = CreateLoader(path, archiveEntry);
+	activeLoader = std::move(newLoader);
 	AbstractMIDILoader* loader = activeLoader.get();
 	prog = loader;
 
-	std::thread([this, loader, pathStr = std::string(path),
-		entryStr = archiveEntry]() {
+	std::thread([this, loader, pathStr = std::move(pathStr),
+		entryStr = std::move(entryStr), splash]() {
 		std::unique_ptr<MIDISequence> seq;
 
 		// The report is filled here, where the times are measured, and handed to the UI
@@ -206,24 +246,36 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 		LoadReport report;
 		report.path = pathStr;
 		report.entry = entryStr;
+		report.splash = splash;
 
-		std::error_code fileError;
-		const auto fileSize = std::filesystem::file_size(Utils::PathFromUtf8(pathStr), fileError);
-		if (!fileError) report.fileBytes = (long long)fileSize;
+		if (splash)
+		{
+			report.fileBytes = (long long)SplashMidi::Size;
+		}
+		else
+		{
+			std::error_code fileError;
+			const auto fileSize = std::filesystem::file_size(Utils::PathFromUtf8(pathStr), fileError);
+			if (!fileError) report.fileBytes = (long long)fileSize;
+		}
+
+		const std::string loadName = splash ? std::string(SplashMidi::Title) : pathStr;
 
 		try
 		{
 			auto* config = this->GetConfig();
 			long startMs = static_cast<long>(Utils::GetCurrTime<std::chrono::milliseconds>());
-			seq = loader->Load(config->midi.timeBasedLoading);
+			seq = splash
+				? loader->LoadFromMemory(SplashMidi::Data, SplashMidi::Size, config->midi.timeBasedLoading)
+				: loader->Load(config->midi.timeBasedLoading);
 			long endMs = static_cast<long>(Utils::GetCurrTime<std::chrono::milliseconds>());
 
 			report.parseMilliseconds = endMs - startMs;
-			logger.Info("Loaded {} in {} ms", pathStr, report.parseMilliseconds);
+			logger.Info("Loaded {} in {} ms", loadName, report.parseMilliseconds);
 		}
 		catch (const std::bad_alloc&)
 		{
-			logger.Error("Failed to load {}: not enough memory for this file", pathStr);
+			logger.Error("Failed to load {}: not enough memory for this file", loadName);
 
 			std::lock_guard<std::mutex> errorLock(loadErrorMutex);
 			pendingLoadError = "Comet ran out of memory while loading this MIDI. The file is too "
@@ -235,7 +287,7 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 		}
 		catch (const std::exception& e)
 		{
-			logger.Error("Failed to load {}: {}", pathStr, e.what());
+			logger.Error("Failed to load {}: {}", loadName, e.what());
 
 			std::lock_guard<std::mutex> errorLock(loadErrorMutex);
 			pendingLoadError = std::string("This MIDI could not be loaded: ") + e.what();
@@ -245,7 +297,7 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 		}
 		catch (...)
 		{
-			logger.Error("Failed to load {}: unknown error", pathStr);
+			logger.Error("Failed to load {}: unknown error", loadName);
 
 			std::lock_guard<std::mutex> errorLock(loadErrorMutex);
 			pendingLoadError = "This MIDI could not be loaded: an unknown error occurred while reading it.";
@@ -284,8 +336,15 @@ void MIDIApp::LoadMIDI(const char* path, const std::string& archiveEntry)
 					report.keysUsed++;
 			}
 
-			const auto titleU8 = Utils::PathFromUtf8(pathStr).filename().u8string();
-			this->pendingTitle = std::string(titleU8.begin(), titleU8.end());
+			if (splash)
+			{
+				this->pendingTitle = SplashMidi::Title;
+			}
+			else
+			{
+				const auto titleU8 = Utils::PathFromUtf8(pathStr).filename().u8string();
+				this->pendingTitle = std::string(titleU8.begin(), titleU8.end());
+			}
 			seq->SetSequenceID(MIDISequence::NextSequenceID()); // will be used for rebuilding key index data
 
 			loader->SetName("Building note index...");
@@ -379,8 +438,9 @@ void MIDIApp::UpdatePendingSequence()
 	timer->Start(-3.0);
 	mainWindow->SetTitleInfo(pendingTitle);
 
-	// kick off the "Now playing" card
-	previewIntroStart = Utils::GetCurrTime<std::chrono::microseconds>() / 1000000.0;
+	// kick off the "Now playing" card. The built-in splash song is not announced with it.
+	previewIntroStart = lastLoadReport.splash ? -1.0
+		: Utils::GetCurrTime<std::chrono::microseconds>() / 1000000.0;
 
 	// The sequence owns every note the renderer and the player read from here on, so the loader
 	// and its mapped file are not needed any more. The only case where it stays is a load that

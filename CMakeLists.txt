@@ -171,6 +171,7 @@ add_executable(Comet
     # --- App ----------------------------------------------------------------
     App/MainWindow.cpp
     App/MIDIApp.cpp
+    App/SplashMidi.h
     App/DarkTitleBar.cpp
     App/Fonts.cpp
     App/FontList.cpp
@@ -197,6 +198,8 @@ add_executable(Comet
     # --- MIDI ----------------------------------------------------------------
     MIDI/AbstractMIDILoader.h
     MIDI/MIDIDefs.h
+    MIDI/EDO31Tuning.h
+    MIDI/EDO31Tuning.cpp
     MIDI/MIDILoader.cpp
     MIDI/MIDISequence.cpp
     MIDI/MultithreadedMIDILoader.cpp

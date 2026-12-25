@@ -16,6 +16,11 @@ struct CometVersionEntry
 inline const std::vector<CometVersionEntry>& GetCometVersionHistory()
 {
 	static const std::vector<CometVersionEntry> history = {
+		{ "2.0.7", "2026-12-25", {
+			"Add 31 EDO tuning in the MIDI tab: MIDI note numbers count 31-EDO steps, as in PFAviz++, and notes stay on their real keys for display.",
+			"Add Show Splash MIDI in the MIDI tab: Comet loads the built-in splash MIDI (Splash MIDI.mid) at start, on by default.",
+			"Accept .mid31 files in the Open dialog.",
+		} },
 		{ "2.0.6", "2026-12-24", {
 			"Add the Help window with searchable topics, the About page and the version history; Help > What's New opens it.",
 			"Add File > Open recent with the last 10 MIDI files, saved in config.yml.",

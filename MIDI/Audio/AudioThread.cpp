@@ -12,6 +12,7 @@
 #include <system_error>
 #include "MIDI/TempoMap.h"
 #include "MIDI/MIDIDefs.h"
+#include "MIDI/EDO31Tuning.h"
 
 #include "Debug/Logger.h"
 
@@ -33,6 +34,15 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
     // REFACTOR: MIDIOut used to swallow its own init result; the outcome is logged here as well so a
     // missing MIDI backend is visible even when playback still "starts".
     midiOut->Initialize(synthDevice);
+
+    // 31-EDO: tune the three lanes on the synth before any note is sent. The tunings stay
+    // on the synth until Stop sends the neutral ones.
+    if (seq->edo31Tuned)
+    {
+        for (int lane = 0; lane < 3; ++lane)
+            midiOut->SendSysEx(EDO31Tuning::ScaleMessages[lane], EDO31Tuning::kScaleMessageSize);
+    }
+
     logger.Info("Starting audio thread");
     stopFlag = false;
 
@@ -49,6 +59,21 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
 
         const auto resolution = seq->resolution;
         const auto& chEvs = seq->mergedEvents;
+
+        // Channel state goes out as the 31-EDO layout needs it when tuning is on (a controller,
+        // program change, pressure or bend is copied to the group's three lanes).
+        auto sendChannelEvent = [&](uint32_t message)
+            {
+                if (!seq->edo31Tuned)
+                {
+                    midiOut->SendEvent(message);
+                    return;
+                }
+                uint32_t mapped[3];
+                const int count = EDO31Tuning::MapMessage(message, mapped);
+                for (int i = 0; i < count; ++i)
+                    midiOut->SendEvent(mapped[i]);
+            };
 
         // The song is walked instead of copied into one big sorted array. A large MIDI has
         // hundreds of millions of notes, and two 16-byte events for each of them used to be
@@ -128,7 +153,7 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
                     ++chCursor;
 
                 for (size_t i = 0; i < chCursor; ++i)
-                    midiOut->SendEvent(chEvs[i].message);
+                    sendChannelEvent(chEvs[i].message);
             };
 
         syncToTick(currentTick(true));
@@ -220,7 +245,7 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
                     }
                     else if (source == 2)
                     {
-                        midiOut->SendEvent(chEvs[chCursor].message);
+                        sendChannelEvent(chEvs[chCursor].message);
                         ++chCursor;
                     }
                     else
@@ -240,19 +265,35 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
                             noteHeads.push({ nextOnTick, key });
                         }
 
-                        const uint32_t message =
-                            0x90u | notes.GetChannel(i) |
-                            ((uint32_t)notes.GetKey(i) << 8) |
-                            ((uint32_t)notes.GetVelocity(i) << 16);
+                        uint8_t noteChannel = notes.GetChannel(i);
+                        uint8_t noteKey = notes.GetKey(i);
+                        bool playable = true;
+                        if (seq->edo31Tuned)
+                        {
+                            // 31-EDO: the step moves to its lane channel and piano key.
+                            uint8_t mappedChannel = 0, mappedKey = 0;
+                            EDO31Tuning::Pitch(noteKey, noteChannel, mappedChannel, mappedKey);
+                            playable = mappedKey < 128; // past the MIDI keys: not played
+                            noteChannel = mappedChannel;
+                            noteKey = mappedKey;
+                        }
 
-                        midiOut->SendEvent(message);
+                        if (playable)
+                        {
+                            const uint32_t message =
+                                0x90u | noteChannel |
+                                ((uint32_t)noteKey << 8) |
+                                ((uint32_t)notes.GetVelocity(i) << 16);
 
-                        // A retrigger cuts the previous note anyway, so clamping the off to it
-                        // keeps at most one pending off per key instead of one per note.
-                        pendingOffs.push({
-                            std::min(offTick, nextOnTick),
-                            0x80u | notes.GetChannel(i) | ((uint32_t)notes.GetKey(i) << 8)
-                            });
+                            midiOut->SendEvent(message);
+
+                            // A retrigger cuts the previous note anyway, so clamping the off to it
+                            // keeps at most one pending off per key instead of one per note.
+                            pendingOffs.push({
+                                std::min(offTick, nextOnTick),
+                                0x80u | noteChannel | ((uint32_t)noteKey << 8)
+                                });
+                        }
                     }
 
                     if (stopFlag || audioMuted) break;
@@ -263,6 +304,15 @@ void AudioThread::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
         }
 
         ResetEvents();
+
+        // Put the synth back in equal temperament so the next song is not left tuned.
+        if (seq->edo31Tuned)
+        {
+            uint8_t neutral[3][EDO31Tuning::kScaleMessageSize];
+            EDO31Tuning::NeutralMessages(neutral);
+            for (int lane = 0; lane < 3; ++lane)
+                midiOut->SendSysEx(neutral[lane], EDO31Tuning::kScaleMessageSize);
+        }
 
         threadWorking = false;
     });

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@ struct SynthDevice
 #ifdef _WIN32
 
 #include <windows.h>
+#include <mmsystem.h>
 
 typedef void (*KDMAPI_Init)();
 typedef void (*KDMAPI_Send)(uint32_t msg);
@@ -29,6 +31,9 @@ public:
 	void Initialize(const std::string& deviceName = "");
 	void Shutdown();
 	void SendEvent(uint32_t msg);
+	// Sends one complete SysEx message (F0 ... F7) as a long MIDI message. Returns false
+	// when the backend cannot send long messages; the message is then dropped.
+	bool SendSysEx(const uint8_t* data, size_t len);
 
 	// OmniMIDI when its driver is installed, then every Windows MIDI output port
 	// except the Maestro virtual ports (Comet plays Maestro in its own engine).
@@ -50,6 +55,12 @@ private:
 	KDMAPI_Init InitStream = nullptr;
 	KDMAPI_Send Send = nullptr;
 
+	// KDMAPI long messages (SysEx), the same MIDIHDR calls as midiOutLongMsg.
+	using LongMsgFn = UINT (WINAPI *)(MIDIHDR*, UINT);
+	LongMsgFn SendLongData = nullptr;
+	LongMsgFn PrepareLongData = nullptr;
+	LongMsgFn UnprepareLongData = nullptr;
+
 	std::string deviceName;
 	std::string lastError;
 	bool winmmSendFailed = false;
@@ -69,6 +80,7 @@ public:
 	void Initialize(const std::string& deviceName = "");
 	void Shutdown();
 	void SendEvent(uint32_t msg);
+	bool SendSysEx(const uint8_t* data, size_t len);
 
 	static std::vector<SynthDevice> GetDevices() { return {}; }
 

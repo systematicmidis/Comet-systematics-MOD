@@ -5,6 +5,7 @@
 #include "MIDI/MIDISequence.h"
 #include "MIDI/Timer/MIDITimer.h"
 #include "MIDI/TempoMap.h"
+#include "MIDI/EDO31Tuning.h"
 
 #include <algorithm>
 #include <array>
@@ -217,7 +218,7 @@ void MaestroEngine::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
         });
 
     playerThread = std::thread(
-        [this, timer = std::move(timer)]() mutable
+        [this, timer = std::move(timer), seq]() mutable
         {
 #if defined(_WIN32)
             timeBeginPeriod(1);
@@ -228,7 +229,7 @@ void MaestroEngine::Start(MIDISequence* seq, std::shared_ptr<MIDITimer> timer)
             if (mmcss == nullptr)
                 logger.Warn("Could not register the Maestro player thread with MMCSS (Pro Audio) - latency may increase");
 #endif
-            PlayerLoop(std::move(timer));
+            PlayerLoop(std::move(timer), seq);
 #if defined(_WIN32)
             if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
             timeEndPeriod(1);
@@ -251,7 +252,17 @@ void MaestroEngine::Stop()
     // Events are queued up to LOOKAHEAD ahead inside Maestro. Without this
     // they keep playing after Stop and notes can hang.
     if (hasMaestro && inst)
+    {
         rt->reset(inst);
+        // Put the synth back in equal temperament so the next song is not left tuned.
+        if (edo31Active.exchange(false, std::memory_order_acq_rel) && rt->send_long)
+        {
+            uint8_t neutral[3][EDO31Tuning::kScaleMessageSize];
+            EDO31Tuning::NeutralMessages(neutral);
+            for (int lane = 0; lane < 3; ++lane)
+                rt->send_long(inst, 0, neutral[lane], EDO31Tuning::kScaleMessageSize, MAESTRO_TIME_NOW);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -408,8 +419,13 @@ void MaestroEngine::GeneratorLoop(MIDISequence* seq)
         int64_t n = 0;
         for (size_t i = 0; i < chCursor; ++i)
         {
-            if (!push(startNs + (n++) * GAP_NS, chEvs[i].message))
-                return false;
+            uint32_t mapped[3];
+            int count = 1;
+            if (seq->edo31Tuned) count = EDO31Tuning::MapMessage(chEvs[i].message, mapped);
+            else mapped[0] = chEvs[i].message;
+            for (int k = 0; k < count; ++k)
+                if (!push(startNs + (n++) * GAP_NS, mapped[k]))
+                    return false;
         }
 
         return true;
@@ -472,7 +488,18 @@ void MaestroEngine::GeneratorLoop(MIDISequence* seq)
             const uint32_t msg = chEvs[chCursor].message;
             ++chCursor;
             chNextNs = chCursor < chEvs.size() ? tickNs(chEvs[chCursor].tick) : NS_NONE;
-            push(best, msg);
+            if (!seq->edo31Tuned)
+            {
+                push(best, msg);
+            }
+            else
+            {
+                // 31-EDO: controllers, programs, pressure and bend go to the group's three lanes.
+                uint32_t mapped[3];
+                const int count = EDO31Tuning::MapMessage(msg, mapped);
+                for (int k = 0; k < count; ++k)
+                    push(best, mapped[k]);
+            }
             break;
         }
 
@@ -503,8 +530,16 @@ void MaestroEngine::GeneratorLoop(MIDISequence* seq)
             }
             offNs = std::max(offNs, onNs);   // a note is at least 1 us long
 
-            pendingOffs.push({ offNs, order++, MakeMidiMessage(0x80, channel, noteKey, 0) });
-            push(onNs, MakeMidiMessage(0x90, channel, noteKey, velocity));
+            uint8_t outChannel = channel, outKey = noteKey;
+            if (seq->edo31Tuned)
+            {
+                // 31-EDO: the step moves to its lane channel and piano key.
+                EDO31Tuning::Pitch(noteKey, channel, outChannel, outKey);
+                if (outKey >= 128) break; // past the MIDI keys: not played
+            }
+
+            pendingOffs.push({ offNs, order++, MakeMidiMessage(0x80, outChannel, outKey, 0) });
+            push(onNs, MakeMidiMessage(0x90, outChannel, outKey, velocity));
             break;
         }
         }
@@ -515,7 +550,7 @@ void MaestroEngine::GeneratorLoop(MIDISequence* seq)
 // Player: wakes on an interval and hands everything due in the next lookahead window to
 // Maestro in one pass.
 // ---------------------------------------------------------------------------------------
-void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
+void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer, MIDISequence* playSeq)
 {
     const int64_t maxNs = static_cast<int64_t>(std::min<uint64_t>(maxScheduleTimeUs, NS_LIMIT / 1000)) * 1000;
     const int64_t latencyNs = std::min(LATENCY_NS, maxNs / 20);
@@ -575,6 +610,15 @@ void MaestroEngine::PlayerLoop(std::shared_ptr<MIDITimer> timer)
         anchor.speed = std::max(timer->GetSpeed(), 0.01);
         anchor.wall = Clock::now();
         anchor.ticks = rt->now() + rt->ns_to_ticks(static_cast<uint64_t>(latencyNs));
+
+        // 31-EDO: the reset above may put the synth back in equal temperament, so give it
+        // the scale tuning again before the song's events are queued.
+        if (playSeq && playSeq->edo31Tuned && rt->send_long)
+        {
+            for (int lane = 0; lane < 3; ++lane)
+                rt->send_long(inst, 0, EDO31Tuning::ScaleMessages[lane], EDO31Tuning::kScaleMessageSize, anchor.ticks);
+            edo31Active.store(true, std::memory_order_release);
+        }
 
         {
             std::lock_guard<std::mutex> lock(ctlMutex);

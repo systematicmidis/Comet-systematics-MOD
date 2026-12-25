@@ -132,6 +132,10 @@ struct MIDIPlayerConfig
 		bool loadNotesOnly = false;
 		bool usePlayThread = true;
 		bool fastDedupe = false;
+		// Play the file as 31-EDO (MIDI note numbers are 31-EDO steps); see MIDI/EDO31Tuning.h.
+		bool edo31Tuning = false;
+		// Load the built-in splash MIDI when Comet starts.
+		bool showSplashMidi = true;
 		float playSpeed = 1.0f;
 		// Path to an optional .CJCMCG chart used as the note counter/graph source. Empty means the
 		// counter simply counts the loaded MIDI.

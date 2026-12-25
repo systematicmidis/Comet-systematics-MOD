@@ -75,6 +75,14 @@ public:
 		this->loadOnlyNotes = loadOnlyNotes;
 	}
 	virtual std::unique_ptr<MIDISequence> Load(bool timeBasedLoading = false) = 0;
+	// Parses a MIDI that is already in memory (the built-in splash song).
+	virtual std::unique_ptr<MIDISequence> LoadFromMemory(const uint8_t* data, size_t dataSize, bool timeBasedLoading = false)
+	{
+		(void)data;
+		(void)dataSize;
+		(void)timeBasedLoading;
+		throw std::runtime_error("This loader cannot read a MIDI from memory.");
+	}
 	virtual void Stop() { Progress::Stop(); }
 
 	// What the load measured, for File > Load report. Filled by the loader that produced the
